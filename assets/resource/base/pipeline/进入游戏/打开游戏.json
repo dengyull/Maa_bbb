@@ -57,6 +57,7 @@
             "[JumpBack]预告网页处理-点击复制",
             "[JumpBack]预告网页处理-点击复制点击叉叉",
             "[JumpBack]黑屏计数",
+            "[JumpBack]返回主页面活动弹窗-按ESC兜底", //仅桌面端启用，处理回到主页时弹出的活动界面
             "[JumpBack]模拟器包名游戏启动",
             "[JumpBack]空任务"
         ],
@@ -386,6 +387,17 @@
         "package": "com.miHoYo.enterprise.NGHSoD",
         "focus": {
             "Node.Action.Failed": "舰长！请检查左上角资源是否配置错误！"
+        }
+    },
+    "返回主页面活动弹窗-按ESC兜底": {
+        // ClickKey 仅用于桌面端，具体资源层会将该节点启用
+        "enabled": false,
+        "action": "ClickKey",
+        "key": 27,
+        "max_hit": 1,
+        "post_delay": 1500,
+        "focus": {
+            "Node.Action.Succeeded": "检测不到可用的返回按钮，尝试按ESC关闭主页活动弹窗"
         }
     },
     "渠道服专用广告处理集合": {

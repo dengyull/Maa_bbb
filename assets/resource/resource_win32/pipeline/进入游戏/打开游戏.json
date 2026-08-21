@@ -7,6 +7,9 @@
         "action": "ClickKey",
         "key": 27
     },
+    "返回主页面活动弹窗-按ESC兜底": {
+        "enabled": true
+    },
     "关闭游戏": {
         "action": "DoNothing",
         "next": [
