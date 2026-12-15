@@ -4,6 +4,7 @@ from agent.custom.action.OverridePipe import OverridePipe
 from agent.custom.action.IDFRole import RecognitionRole
 
 from agent.custom.action.Notice import Notice
+from agent.custom.action.DesktopExit import DesktopExit
 from agent.custom.action.StartGameByPackage import StartGameByPackage
 
 # 圣痕洗词缀 V2（智能版：下拉框选属性/武器类别 + 目标总攻击力）
@@ -28,6 +29,11 @@ from agent.custom.action.ElysianIntegration import (
 
 
 from agent.custom.recongition.CheckResolution import CheckResolution
+
+
+@AgentServer.custom_action("DesktopExit")
+class DesktopExit_Cls(DesktopExit):
+    pass
 
 
 @AgentServer.custom_action("StartGameByPackage")

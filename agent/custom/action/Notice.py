@@ -17,7 +17,7 @@ class Notice(CustomAction):
         action = param.get("action")
         if action == "set_crystal":
             image = context.tasker.controller.post_screencap().wait().get()
-            crystal_reco = context.run_recognition("识别水晶", image)
+            crystal_reco = context.run_recognition("识别水晶", image) if image is not None else None
             if (
                 crystal_reco
                 and crystal_reco.hit
@@ -26,14 +26,14 @@ class Notice(CustomAction):
                 crystal = crystal_reco.best_result.text
 
             else:
-                crystal = "0"
+                crystal = ""
 
             context.tasker.resource.override_pipeline(
                 {"资源变量": {"focus": {"start_crystal": crystal}}}
             )
         elif action == "show_crystal":
             image = context.tasker.controller.post_screencap().wait().get()
-            end_crystal_reco = context.run_recognition("识别水晶", image)
+            end_crystal_reco = context.run_recognition("识别水晶", image) if image is not None else None
 
             if (
                 end_crystal_reco
@@ -42,15 +42,15 @@ class Notice(CustomAction):
             ):
                 end_crystal = end_crystal_reco.best_result.text
             else:
-                end_crystal = "0"
+                end_crystal = ""
 
             resource = context.get_node_object("资源变量")
             if resource is None:
                 return CustomAction.RunResult(success=True)
-            start_crystal = resource.focus.get("start_crystal")
+            start_crystal = (resource.focus or {}).get("start_crystal") or ""
 
             # 收益
-            if start_crystal.isdigit() and end_crystal.isdigit():
+            if isinstance(start_crystal, str) and start_crystal.isdecimal() and end_crystal.isdecimal():
                 profit = int(end_crystal) - int(start_crystal)
                 self.custom_notify(context, f"初始水晶: {start_crystal}, 结束水晶: {end_crystal}, 收益: {profit}")
         return CustomAction.RunResult(success=True)
