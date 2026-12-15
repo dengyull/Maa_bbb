@@ -5,6 +5,7 @@ import sys
 import json
 import jsonc
 import platform
+import re
 from configure import configure_ocr_model
 
 working_dir = Path(__file__).parent.parent
@@ -98,6 +99,22 @@ def install_deps():
     )
 
 
+def configure_local_updates():
+    # MFW 默认自动更新，会把带 -local 后缀的版本当成预发布版，
+    # 首次打开就用正式版的资源覆盖本地任务。常规发行包沿用 MFW 默认值。
+    if current_system != "win" or not re.search(r"-local(?:[.-]|$)", version):
+        return
+    path = install_path / "config/config.json"
+    settings = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
+    settings.setdefault("Update", {})["auto_update"] = False
+    settings.setdefault("Bundle", {})["bundle_auto_update"] = False
+    general = settings.setdefault("General", {})
+    general.setdefault("run_after_startup", False)
+    general.setdefault("run_after_startup_arg", False)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(settings, ensure_ascii=False, indent=4), encoding="utf-8")
+
+
 def install_resource():
 
     configure_ocr_model()
@@ -129,6 +146,8 @@ def install_resource():
 
     with open(install_path / "interface.json", "w", encoding="utf-8") as f:
         jsonc.dump(interface, f, ensure_ascii=False, indent=4)
+
+    configure_local_updates()
 
 
 def install_chores():

@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import ctypes
 import hashlib
-import json
 import os
 import platform
 import shutil
@@ -44,14 +43,6 @@ def require_stopped() -> None:
         raise RuntimeError("无法检查测试版进程，请确认它已退出后重试。")
     if result.stdout.strip():
         raise RuntimeError("本地测试版正在运行，请先停止任务并退出小助手，再同步。")
-
-
-def configure_local_updates() -> None:
-    path = INSTALL / "config/config.json"
-    settings = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    settings.setdefault("Update", {})["auto_update"] = False
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(settings, ensure_ascii=False, indent=4), encoding="utf-8")
 
 
 def prepare_runtime() -> None:
@@ -171,7 +162,6 @@ def main() -> None:
     interface = jsonc.loads(interface_path.read_text(encoding="utf-8"))
     interface["title"] = f"识宝小助手 | 本地乐土测试版 | {LOCAL_VERSION}"
     interface_path.write_text(jsonc.dumps(interface, ensure_ascii=False, indent=4), encoding="utf-8")
-    configure_local_updates()
     result = rename_main_executable("win")
     if result:
         sync_file_list(*result)
