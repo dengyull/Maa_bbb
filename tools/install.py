@@ -99,14 +99,20 @@ def install_deps():
     )
 
 
-def configure_local_updates():
-    # MFW 默认自动更新，会把带 -local 后缀的版本当成预发布版，
-    # 首次打开就用正式版的资源覆盖本地任务。常规发行包沿用 MFW 默认值。
-    if current_system != "win" or not re.search(r"-local(?:[.-]|$)", version):
+def configure_windows_updates():
+    # 仅 main 发布的稳定版默认更新。测试包首次启动时必须保留本地资源。
+    if current_system != "win":
         return
     path = install_path / "config/config.json"
     settings = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
-    settings.setdefault("Update", {})["auto_update"] = False
+    update = settings.setdefault("Update", {})
+    if re.fullmatch(r"v\d+\.\d+\.\d+", version):
+        update.setdefault("auto_update", True)
+    else:
+        update["auto_update"] = False
+    update["force_github"] = True
+    update["resource_update_channel"] = 2  # MFW 稳定通道
+    settings.setdefault("Compatibility", {})["multi_resource_adaptation"] = False
     settings.setdefault("Bundle", {})["bundle_auto_update"] = False
     general = settings.setdefault("General", {})
     general.setdefault("run_after_startup", False)
@@ -147,7 +153,7 @@ def install_resource():
     with open(install_path / "interface.json", "w", encoding="utf-8") as f:
         jsonc.dump(interface, f, ensure_ascii=False, indent=4)
 
-    configure_local_updates()
+    configure_windows_updates()
 
 
 def install_chores():
@@ -156,6 +162,13 @@ def install_chores():
             working_dir / file,
             install_path / file,
         )
+
+    if current_system == "win":
+        # 源码热更新只同步部分目录，可能漏掉 characters。让 MFW 取该版本完整安装包。
+        path = install_path / "CFA_setting.json"
+        settings = json.loads(path.read_text(encoding="utf-8-sig"))
+        settings["update_flag"] = version
+        path.write_text(json.dumps(settings, ensure_ascii=False, indent=4), encoding="utf-8")
 
     # 与 logo 相同，供 MFW 等使用（须在上述 logo.png 复制完成之后）
     shutil.copy2(

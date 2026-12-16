@@ -1,0 +1,113 @@
+name: Main release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  VERSION: v1.14.${{ github.run_number }}
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: utf-8
+  PYTHONDONTWRITEBYTECODE: "1"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  windows:
+    if: github.repository == 'dengyull/Maa_bbb' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Test
+        run: |
+          python -m pip install -r requirements.txt "MaaFw==6.0.0"
+          python -m unittest discover -s tests
+          python tools/check_resource.py assets/interface.json
+      - name: Download and verify runtimes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v6.0.0 -R MaaXYZ/MaaFramework -p MAA-win-x86_64-v6.0.0.zip
+          gh release download v4.10.5 -R overflow65537/MFW-PyQt6 -p MFW-PyQt6-win-x86_64-v4.10.5.zip
+          echo '269a1be199612eee7088777f92228d589f3ea1e5d5d941aaf346cd322e7e1191  MAA-win-x86_64-v6.0.0.zip' | sha256sum -c -
+          echo '1494ffbd9c3bbc9be99ff4ea161bddd51210087ec08bdab31d00a9a42031a8ab  MFW-PyQt6-win-x86_64-v4.10.5.zip' | sha256sum -c -
+          python -m zipfile -e MAA-win-x86_64-v6.0.0.zip framework
+          python -m zipfile -e MFW-PyQt6-win-x86_64-v4.10.5.zip gui
+          for root in framework framework/*/; do
+            if [[ -d "$root/bin" && -d "$root/share/MaaAgentBinary" ]]; then
+              mkdir -p deps
+              cp -R "$root/bin" "$root/share" deps/
+              break
+            fi
+          done
+          for root in gui gui/*/; do
+            if [[ -f "$root/MFW.exe" ]]; then
+              cp -R "$root" MFWCFA
+              break
+            fi
+          done
+          test -f MFWCFA/MFW.exe
+          test -f deps/bin/MaaFramework.dll
+      - name: Package Windows x64
+        run: |
+          python tools/copy_mfwcfa_to_install.py
+          python tools/install.py "$VERSION" win x86_64
+          python tools/rename_main_executable.py win
+          python tools/check_resource.py install/interface.json
+          python tools/ci/package_windows_release.py "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: windows
+    if: github.repository == 'dengyull/Maa_bbb' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: dist
+      - name: Publish the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: dist
+        run: |
+          archive="Maa_bbb-win-x86_64-$VERSION.zip"
+          sha256sum --check "$archive.sha256"
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$VERSION" --jq '.[] | select(.ref == "refs/tags/'"$VERSION"'") | .object.sha')
+          if [[ -n "$tag_sha" && "$tag_sha" != "$GITHUB_SHA" ]]; then
+            echo "Tag $VERSION already points to a different commit"
+            exit 1
+          fi
+          if gh release view "$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$VERSION" --jq .sha)" = "$GITHUB_SHA"
+            echo "Already published $VERSION for $GITHUB_SHA"
+            exit 0
+          fi
+          # A late build or rerun must never replace a newer main release.
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          latest=false
+          if [[ "$head" == "$GITHUB_SHA" ]]; then latest=true; fi
+          gh release create "$VERSION" "$archive" "$archive.sha256" \
+            -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$VERSION" \
+            --notes "Windows x64 · main · $GITHUB_SHA" --latest="$latest"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$VERSION" --jq .sha)" = "$GITHUB_SHA"
