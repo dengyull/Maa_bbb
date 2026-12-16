@@ -3,7 +3,7 @@ import threading
 import time
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from agent.custom.action.ElysianRun import ElysianRun, RunHalt, matches_armor
 from agent.custom.utils.ElysianPolicy import RunState, gate_order, shop_due, visit_stall
@@ -49,6 +49,47 @@ class TrialTests(unittest.TestCase):
         self.r.update_floor()
         self.r.update_floor()
         self.assertEqual(self.r.state.floor, number)
+
+    def test_recheck_truncated_label_requires_same_floor(self):
+        r = self.r
+        r.frame = object()
+        r.context.run_recognition = Mock()
+        for read, expected in (("1/17", "1/17"), ("7/17", "1/1"), ("1/1", "1/1")):
+            self.frame(row("抵达层数-1/1", 97, 13))
+            r.context.run_recognition.return_value = SimpleNamespace(
+                hit=True, filtered_results=[SimpleNamespace(text=read)]
+            )
+            r.recheck_floor_label()
+            self.assertEqual(r.items[0]["text"], "抵达层数-" + expected)
+
+    @patch("agent.custom.action.ElysianRun.MoveInput.available", return_value=True)
+    def test_keyboard_corrects_lateral_offset_before_walking(self, _available):
+        r = self.r
+        r.reset_steering()
+        r.nav_steps = 0
+        r.approach("刹那", 549, 56, True)
+        r.motion.walk.assert_called_once_with(r.context, -76, .35, dy=0)
+        r.approach("刹那", 625, 75, True)
+        self.assertEqual(r.motion.walk.call_count, 2)
+        self.assertNotIn("dy", r.motion.walk.call_args.kwargs)
+
+    def test_truncated_floor_waits_for_full_read_without_acting(self):
+        r = self.r
+        self.floor(1)
+        self.frame(row("抵达层数-1/1", 97, 13))
+        for _ in range(3):
+            r.step()
+        self.assertEqual((r.state.floor, r.state.total), (1, 17))
+        r.motion.walk.assert_not_called()
+        r.click.assert_not_called()
+        r.combat.run.assert_not_called()
+        self.frame(row("抵达层数-1/17", 97, 13))
+        self.assertFalse(r.trial_guard())
+        self.frame(row("抵达层数-1/1", 97, 13))
+        for _ in range(3):
+            self.assertTrue(r.trial_guard())
+        with self.assertRaisesRegex(RunHalt, "楼层标志异常"):
+            r.step()
 
     def test_shop_priority_changes_on_three_and_ends_before_ten(self):
         state = self.r.state

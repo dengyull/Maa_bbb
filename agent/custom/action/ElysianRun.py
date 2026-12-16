@@ -16,7 +16,7 @@ from ..utils.ElysianPolicy import (RunState, FAMILY_MARKERS, GATE_NAMES, KNOWN_S
     signet_detail_open, key_exclusives, shop_due, visit_stall)
 from ..utils.ElysianVision import dormant_anchors, merchant_orb, red_portals, selected_signet, shop_row_selected
 from ..utils.ElysianSignets import load_families, log_candidates, rank_rows, ShopInventory
-from ..utils import DesktopInput
+from ..utils import DesktopInput, MoveInput
 from ..utils.CharacterProfiles import CHARACTER_PROFILES
 
 
@@ -136,8 +136,33 @@ class ElysianRun(CustomAction):
         self.capture()
         result = self.context.run_recognition("乐土自动-OCR", self.frame)
         self.items = [{"text": r.text, "box": list(r.box)} for r in result.all_results] if result and result.hit else []
+        if self.state.trial:
+            self.recheck_floor_label()
         self.text = normalize("".join(r["text"] for r in self.items))
         return self.text
+
+    def recheck_floor_label(self):
+        # 亮背景下全屏检测框可能截掉分母的首位或末位。固定区域只识别文字，
+        # 要求同一帧、同一楼层且分母完整。不能从已走过的楼层推测当前层数。
+        for item in self.items:
+            x, y, _, _ = item["box"]
+            if not (85 <= x <= 115 and 5 <= y <= 30):
+                continue
+            match = re.fullmatch(r"抵达层数[-一]?(\d)/(?:1|7|8)", normalize(item["text"]))
+            if not match:
+                continue
+            node = "乐土自动-楼层复核"
+            result = self.context.run_recognition(node, self.frame, {node: {
+                "recognition": "OCR", "only_rec": True, "roi": [171, 14, 40, 20],
+                "expected": [r"^\d/1[78]$"], "threshold": .9,
+            }})
+            if result and result.hit:
+                for row in result.filtered_results:
+                    label = normalize(row.text)
+                    if re.fullmatch(match[1] + r"/1[78]", label):
+                        item["text"] = "抵达层数-" + label
+                        return
+            return
 
     def hit(self, name):
         result = self.context.run_recognition(name, self.frame)
@@ -281,6 +306,7 @@ class ElysianRun(CustomAction):
 
     def reset_steering(self):
         self.last_gate = None
+        self.gate_sidestepped = False
         self.turned_to_gate = False
         self.peek_steps = 0
         self.stalled = self.opening_reads = 0
@@ -334,6 +360,19 @@ class ElysianRun(CustomAction):
             delta = max(-150, min(150, int(error * gain)))
             self.swipe(760, 301, 760 + delta, 301, 200)
             return
+        # 键盘前进时没有摇杆的横向分量。门已展开且偏离中心时先短按 A/D，
+        # 重新拍照后再前进，避免 W 从两门中间穿过。两次前进间只修正一次。
+        if (self.state.trial and label != "商店摊位" and 65 <= abs(error) <= tolerance
+                and not self.gate_sidestepped and MoveInput.available(self.context)
+                and (named or any(abs(g["box"][0] + g["box"][2]/2 - cx) < 3
+                                  for g in red_portals(self.frame)))):
+            self.phase("横移对准传送门", f"{label}，偏移 {int(error)}")
+            self.motion.walk(self.context, 76 if error > 0 else -76, .35, dy=0)
+            self.gate_sidestepped = True
+            self.nav_steps += 1
+            self.stop_event.wait(.25)
+            return
+        self.gate_sidestepped = False
         self.phase("靠近传送门" if named else "靠近门框", f"{label}，第 {self.nav_steps+1} 步")
         duration = .25 if named and width >= 100 else .6
         if self.state.trial and label != "商店摊位" and width < 98:
@@ -369,7 +408,7 @@ class ElysianRun(CustomAction):
 
     def update_floor(self):
         observed = read_floor(self.items)
-        if not observed:
+        if not observed or (self.state.trial and observed[1] not in (17, 18)):
             self.floor_candidate=None
             return
         if observed:
@@ -1465,6 +1504,14 @@ class ElysianRun(CustomAction):
             raise RunHalt("试跑仅接管普通战斗关内，保留当前画面")
         observed = read_floor(self.items)
         floor = observed[0] if observed else 0
+        # 浅色背景偶尔截断 1/17 末位。重读期间不更新层数，也不允许移动或战斗。
+        if observed == (1, 1) and self.state.floor in (0, 1):
+            self.truncated_floor_reads = getattr(self, "truncated_floor_reads", 0) + 1
+            if self.truncated_floor_reads <= 3:
+                self.phase("试跑复核楼层", "楼层总数不完整，等待下一帧")
+                return True
+        elif observed:
+            self.truncated_floor_reads = 0
         if max(floor, self.state.floor) > TRIAL_LAST_FLOOR or (observed and observed[1] not in (17, 18)):
             raise RunHalt("已超出试跑层数或楼层标志异常，禁止战斗与继续传送")
         if self.trial_shop_floor and max(floor, self.state.floor) > self.trial_shop_floor:
@@ -1774,6 +1821,7 @@ class ElysianRun(CustomAction):
             self.report(self.state.reason)
             return False
         self.fresh_run = False
+        self.truncated_floor_reads = 0
         self.detail_attempts = 0
         self.floor_candidate=None;self.floor_candidate_reads=0;self.active_hud_frames=0
         self.output=self.root/"development-notes"/"runs"/time.strftime("%Y%m%d-%H%M%S")
