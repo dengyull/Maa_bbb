@@ -66,6 +66,31 @@ class PauseSignetsTests(unittest.TestCase):
         self.replay(line("拥有「繁花」的祝福时，伤害提高。", 328, 383, 375, 23))
         self.assert_waiting_for_first_signet()
 
+    def test_reduced_opening_does_not_grant_the_card_behind_pause(self):
+        # B4 减负开场，暂停菜单只列出追忆之证。未选的第三张卡从底层透出。
+        run = self.runner
+        run.state = RunState(role="时序之律者", variant="elysian_bianli", role_verified=True)
+        run.reduced_hud = True
+        self.replay(
+            line("真我」的刻印", 532, 95, 233, 41),
+            line("「遍历」的祝福+", 648, 502, 205, 28),
+        )
+        self.assert_waiting_for_first_signet()
+
+    def test_only_foreground_titles_count_when_cards_show_through(self):
+        run = self.runner
+        run.state.signet_families = {"金箭": "真我", "宝玉的宣叙": "黄金"}
+        self.replay(
+            line("「真我」的刻印", 252, 464, 145, 23),
+            line("「繁花」的祝福+", 334, 512, 194, 28),
+            line("「金箭」的祝福+", 330, 665, 198, 35),
+            line("宝玉的宣叙", 645, 350, 170, 32),
+        )
+        self.assertTrue(run.state.build_verified)
+        self.assertTrue(run.state.has("繁花"))
+        self.assertTrue(run.state.has("金箭"))
+        self.assertFalse(run.state.has("宝玉的宣叙"))
+
     def test_standalone_exclusive_title_verifies_the_build(self):
         self.replay(
             line("已获刻印", 240, 456, 94, 28),

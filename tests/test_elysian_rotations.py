@@ -4,7 +4,10 @@ import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import Mock, call, patch
 
+import numpy as np
+
 from agent.custom.action.Role import CharacterCombat as combat
+from agent.custom.utils.CoralieDragonVision import DragonHud
 
 
 def job(ok=True):
@@ -63,6 +66,124 @@ class RotationTests(unittest.TestCase):
 
     def run_cycle(self):
         return self.engine.run(self.ctx, self.args)
+
+    def mei(self, *lights, weapon=True):
+        self.keys.update(weapon=85, ultimate=73, attack=74)
+        self.params.update(character="镇×偃月叩晓", variant="elysian_mei", confirmed_signet="悬光")
+        self.ctx.run_recognition = Mock(return_value=NS(hit=False))
+        key = (1, self.params["character"], self.params["variant"])
+        self.engine.support_at[key] = self.engine.signet_check_at[key] = 0
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        frame[630:670, 1180:1220] = 255
+        if weapon:
+            frame[560:600, 1100:1140] = 255
+        self.engine._battle_frame.side_effect = [frame] * ((5 if weapon else 4) + len(lights)) + [None]
+        with patch.object(combat, "keyboard_ultimate_ready", side_effect=lights):
+            self.assertTrue(self.run_cycle())
+        return [name for name, _, _ in self.inputs]
+
+    def test_mei_four_attacks_then_check_both_blades(self):
+        self.assertEqual(self.mei(True, True), ["weapon"] + ["attack"] * 4 + ["ultimate"] * 2)
+
+    def test_mei_continues_attacking_until_each_blade_lights(self):
+        self.assertEqual(self.mei(False, True, False, True, weapon=False),
+                         ["attack"] * 5 + ["ultimate", "attack", "ultimate"])
+
+    def test_mei_no_second_blade_when_hud_is_gone(self):
+        self.assertEqual(self.mei(True), ["weapon"] + ["attack"] * 4 + ["ultimate"])
+
+    def dragon(self, *frames):
+        self.keys.update(weapon=85, ultimate=73)
+        self.params.update(character="逆命魔龙·降临！", variant="elysian_coraliedragon", confirmed_signet="狩焰")
+        self.ctx.run_recognition = Mock(return_value=NS(hit=False))
+        sequence = iter(frames)
+        self.engine._battle_frame.side_effect = lambda _, confirm_hold=None: next(sequence, None)
+        self.engine.support_at[(1, self.params["character"], self.params["variant"])] = 0
+        self.engine.signet_check_at[(1, self.params["character"], self.params["variant"])] = 0
+        with patch.object(combat, "read_dragon_hud", side_effect=lambda image: image):
+            return self.run_cycle()
+
+    def test_dragon_builds_to_three_then_waits_for_prompt_through_animation(self):
+        self.assertTrue(self.dragon(
+            DragonHud(1, False, False, True), DragonHud(2, False, False, False),
+            DragonHud(2, False, False, True), DragonHud(3, True, False, True),
+            None, DragonHud(None, False, False, False), DragonHud(3, False, True, False),
+            DragonHud(2, False, True, False), DragonHud(1, False, True, False),
+            DragonHud(0, False, False, True), DragonHud(0, False, False, True)))
+        self.assertEqual([a[0] for a in self.inputs],
+                         ["weapon", "weapon", "ultimate", "post_key_down", "post_key_up"])
+        self.assertEqual(self.inputs[-2][1], (73,))
+        self.assertLess(self.inputs[-1][-1] - self.inputs[-2][-1], 1000)
+        self.assertFalse(self.engine.pending_up)
+
+    def test_dragon_never_guesses_ultimate_from_one_signal_or_uses_a_blind_hold(self):
+        self.assertTrue(self.dragon(
+            DragonHud(1, True, False, False), DragonHud(None, True, False, False),
+            DragonHud(3, False, False, False), DragonHud(3, True, False, False)))
+        self.assertEqual([a[0] for a in self.inputs], ["ultimate"])
+
+    def test_dragon_retries_bright_ultimate_once_with_a_delay(self):
+        self.assertTrue(self.dragon(*([DragonHud(3, True, False, True)] * 80)))
+        self.assertEqual([a[0] for a in self.inputs], ["ultimate", "ultimate"])
+        self.assertGreaterEqual(self.inputs[1][-1] - self.inputs[0][-1], 1300)
+
+    def test_dragon_releases_on_stop_during_prompt(self):
+        def stop_on_press(*codes):
+            self.stop.set()
+            return job()
+        self.controller.post_key_down.side_effect = stop_on_press
+        self.assertFalse(self.dragon(DragonHud(2, False, True, False)))
+        self.controller.post_key_up.assert_called_once_with(73)
+        self.assertFalse(self.engine.pending_up)
+
+    def test_dragon_does_not_press_on_gate_screen(self):
+        with patch.object(self.engine, "_refresh_gate", return_value=True):
+            self.assertTrue(self.dragon(DragonHud(3, True, False, True)))
+        self.assertEqual(self.inputs, [])
+
+    def test_dragon_caps_stuck_prompt_and_releases_on_lost_hud(self):
+        hold = DragonHud(1, False, True, False)
+        self.assertTrue(self.dragon(*([hold] * 100)))
+        self.assertEqual([a[0] for a in self.inputs], ["post_key_down", "post_key_up"])
+        self.assertLessEqual(self.now, combat.DRAGON_HOLD_LIMIT_S + .01)
+        self.inputs.clear()
+        self.assertTrue(self.dragon(hold, None))
+        self.assertEqual(self.inputs[-1][:2], ("post_key_up", (73,)))
+
+    def test_dragon_only_recovers_one_battle_hud_miss_during_confirmed_hold(self):
+        # 第 12 层，战斗模板与生命 OCR 同时漏检。保留真实的战斗、禁用和刷新门检查。
+        self.keys.update(weapon=85, ultimate=73)
+        self.params.update(character="逆命魔龙·降临！", variant="elysian_coraliedragon", confirmed_signet="狩焰")
+        hold = DragonHud(2, False, True, False)
+        no_prompt = DragonHud(None, False, False, False)
+
+        def recognize(name, image):
+            return NS(hit={"战斗逻辑-战斗中": image in ("hold", "gone"),
+                           "角色战斗-战后禁用": image == "disabled",
+                           "乐土自动-刷新门": image == "gate"}.get(name, False))
+
+        self.ctx.run_recognition = recognize
+        for frames, release_ms in (
+                (["miss"], None), (["gone", "miss"], None),
+                (["hold", "hold", "miss", "hold", "gone", "gone"], 450),
+                (["hold", "miss", "miss"], 180), (["hold", "miss", "hold", "miss"], 270),
+                (["hold", "gone", "miss"], 180), (["hold", "weak"], 90),
+                (["hold", "disabled"], 90), (["hold", "gate"], 90), (["hold", None], 90)):
+            with self.subTest(frames=frames):
+                self.now = 0
+                self.inputs.clear()
+                self.engine = combat.CharacterCombat(self.stop)
+                self.engine.support_at[(1, self.params["character"], self.params["variant"])] = 0
+                self.engine.signet_check_at[(1, self.params["character"], self.params["variant"])] = 0
+                sequence = iter(frames)
+                self.controller.post_screencap.return_value = NS(wait=lambda: NS(get=lambda: next(sequence)))
+                with patch.object(combat, "read_dragon_hud",
+                                  side_effect=lambda image: no_prompt if image in ("gone", "weak") else hold):
+                    self.assertEqual(self.run_cycle(), frames[-1] is not None)
+                expected = [] if release_ms is None else [
+                    ("post_key_down", (73,), 0), ("post_key_up", (73,), release_ms)]
+                self.assertEqual(self.inputs, expected)
+                self.assertFalse(self.engine.pending_up)
 
     def test_desktop_duration_and_per_action_delay(self):
         self.profile.update(cycle=["branch", "hold_weapon", "hold_ultimate", "attack"],

@@ -3,8 +3,9 @@ from contextlib import redirect_stdout
 from io import StringIO
 from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock
 
-from agent.custom.action.ElysianIntegration import ElysianInStage
+from agent.custom.action.ElysianIntegration import ElysianInStage, ElysianStage
 
 
 def line(text, x, y, width=100):
@@ -48,6 +49,15 @@ class HandoverTests(unittest.TestCase):
             line("请选择英桀的刻印", 520, 146), line("红色的，热热的", 640, 200),
             line("普通", 1180, 195), line("当前刻印", 805, 650)))
 
+    def test_only_elysian_defeat_tips_can_resume_before_retry_buttons(self):
+        title = line("战斗失败", 336, 182, 265)
+        tips = [line("不同的角色适合选择不同英桀的刻印", 342, 324),
+                line("可尝试前往装甲强化提升角色等级", 317, 481)]
+        self.assertIsNotNone(self.analyze(title, *tips))
+        self.assertIsNone(self.analyze(title))
+        self.assertIsNone(self.analyze(line("超时会导致战斗失败", 336, 182), *tips))
+        self.assertIsNone(self.analyze(title, *tips, line("直接结算", 1068, 645)))
+
     def test_retry_layer_must_be_separate_from_settlement(self):
         score = line("挑战得分", 786, 361)
         retry = line("重新挑战本层", 789, 647, 188)
@@ -61,6 +71,36 @@ class HandoverTests(unittest.TestCase):
         self.assertIsNotNone(self.analyze(
             line("往世乐土", 50, 110), line("战况报告", 50, 220), line("状态列表", 50, 330)))
 
+    def test_pause_effect_text_does_not_turn_into_initial_choices(self):
+        result = self.analyze(
+            line("往世乐土", 50, 110), line("战况报告", 50, 220), line("状态列表", 50, 330),
+            line("核心刻印的增幅效果", 326, 225), line("真我", 510, 96), line("的刻印", 640, 96))
+        self.assertEqual(result.detail["scene"], "resume")
+        stage = ElysianStage()
+        stage.text = "往世乐土战况报告状态列表选择刻印时真我的刻印"
+        self.assertFalse(stage.signet_page())
+
+    def test_in_stage_dialogue_requires_controls_and_elysian_content(self):
+        # B4 第 8–16 层。无说话人的商店/额外刻印提示也使用剧情顶栏。
+        buttons = [line("隐藏。", 54, 23), line("自动▶", 1026, 23), line("跳过", 1154, 22)]
+        for content in (line("爱莉希雅", 369, 526), line("帕朵菲莉丝", 370, 528),
+                        line("“专家维尔薇", 376, 522), line("华", 344, 528),
+                        line("欢迎来到菲莉丝的商店，请问您需要", 204, 577),
+                        line("限时挑战成功，额外获得一次选择刻印的机会。", 206, 578),
+                        line("已获得三个来自同一位英桀的刻", 206, 578)):
+            with self.subTest(text=content.text):
+                result = self.analyze(*buttons, content)
+                self.assertEqual(result.detail["scene"], "dialogue")
+        self.assertIsNotNone(self.analyze(line("历史", 196, 23), buttons[-1], line("凯文", 365, 525)))
+        for other in (line("琪亚娜", 370, 528), line("开场白", 370, 528),
+                      line("爱莉希雅", 206, 578), line("选择刻印", 206, 578),
+                      line("限时挑战成功", 500, 477)):
+            with self.subTest(text=other.text):
+                self.assertIsNone(self.analyze(*buttons, other))
+        self.assertIsNone(self.analyze(*buttons))
+        self.assertIsNone(self.analyze(buttons[-1], line("凯文", 365, 525)))
+        self.assertIsNone(self.analyze(*buttons, line("凯文", 365, 525), line("抵达层数-4/17", 97, 13)))
+
     def test_modal_takes_precedence_over_pause_or_signet_background(self):
         for modal in ("当前挑战进度", "直接结算继续挑战", "是否放弃并结算", "到达层数挑战积分"):
             with self.subTest(modal=modal):
@@ -72,7 +112,41 @@ class HandoverTests(unittest.TestCase):
         self.assertIsNotNone(self.analyze(
             line("刻印列表", 570, 20), line("「真我」的刻印", 50, 90),
             line("「初念」的祝福+", 205, 138)))
+        self.assertIsNotNone(self.analyze(line("刻印列表", 570, 20), line("「狩焰」的祝福+", 205, 138)))
         self.assertIsNone(self.analyze(line("刻印列表", 570, 20)))
+        self.assertIsNone(self.analyze(line("刻印列表", 50, 270), line("「狩焰」的祝福+", 205, 138)))
+
+    def test_signet_term_needs_elysian_context_before_handover(self):
+        close = line("×", 1210, 40)
+        body = line("伤害提升", 269, 316)
+        title = line("刻印术语", 560, 30)
+        self.assertIsNotNone(self.analyze(close, body, title))
+        self.assertIsNotNone(self.analyze(close, body, line("当前刻印", 800, 650)))
+        self.assertIsNone(self.analyze(close, body))
+        self.assertIsNone(self.analyze(close, body, line("角色详情", 560, 30)))
+        self.assertIsNone(self.analyze(close, title, line("5846983", 269, 316)))
+        self.assertIsNone(self.analyze(close, body, title, line("是否放弃并结算", 390, 320)))
+
+    def test_detail_closes_before_underlying_owned_list_or_shop(self):
+        stage = ElysianStage()
+        stage.context = Mock()
+        stage.context.tasker.stopping = False
+        stage.read, stage.phase, stage.stop_event.wait = Mock(), Mock(), Mock()
+        stage.sync_owned = Mock()
+        stage.settlement_requested = False
+        stage.gate_recovery_phase = None
+        stage.detail_attempts = 0
+        shop = [line("购买刻印", 60, 112), line("升级刻印", 60, 190), line("购买刻印", 1100, 650)]
+        owned = [line("刻印列表", 570, 20), line("「真我」的刻印", 50, 90)]
+        detail = [line("×", 1210, 40), line("伤害提升", 269, 316)]
+        for rows in (shop + owned + detail, shop + owned):
+            self.assertIsNotNone(self.analyze(*rows))
+            stage.items = [vars(row) for row in rows]
+            stage.text = "".join(row.text for row in rows)
+            stage.step()
+            self.assertEqual(stage.resume_shop_attempts, 0)
+            self.assertEqual(stage.sync_owned.call_count, int(rows == shop + owned))
+        stage.context.tasker.controller.post_click_key.assert_called_once_with(27)
 
     def test_anchor_panel_with_and_without_a_floor_counter(self):
         header = line("请选择下一层（挑战奖励层）传送锚点", 445, 70, 390)

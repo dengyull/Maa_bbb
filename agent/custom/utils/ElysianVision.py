@@ -10,6 +10,18 @@ def shop_row_selected(frame, y):
     return bool(np.any((band.min(axis=2) > 155).sum(axis=1) > 600))
 
 
+def shop_sale_glyphs(frame, y, shifts=1):
+    """取「已售罄」顶部 7 行红色笔画，逐字归一化。完整样本允许 OCR 框上下偏移。"""
+    if getattr(frame, "shape", ()) != (720, 1280, 3):
+        return None
+    strip = frame[y:y+6+shifts, 380:446].astype(np.float32)
+    red = np.maximum(strip[:, :, 2] - strip[:, :, 1] - 25, 0)
+    glyphs = np.stack([red[i:i+7].reshape(7, 3, 22) for i in range(shifts)])
+    glyphs -= glyphs.mean(axis=(1, 3), keepdims=True)
+    # 低对比或缺字的区域不能靠放大噪声得到高相关度。
+    return glyphs / np.maximum(np.linalg.norm(glyphs, axis=(1, 3), keepdims=True), 300)
+
+
 def selected_signet(frame, center):
     """桌面端同时核对目标卡上边框及右下角亮起的确认按钮，避免重复选择取消金框。"""
     if frame is None or frame.shape[:2] != (720, 1280):

@@ -6,12 +6,14 @@ from pathlib import Path
 from maa.custom_action import CustomAction
 from maa.custom_recognition import CustomRecognition
 
-from .ElysianRun import AssistantElysianRun, RunHalt
+from .ElysianRun import (AssistantElysianRun, RunHalt, normalize_stage_text, owned_signet_page,
+                         pending_settlement, settlement_matches, stage_pause_page, story_controls)
 from .ElysianBuffSync import LAST_TWO_TARGETS, read_buff_targets
 from ..utils import DesktopInput
 from ..utils.CharacterProfiles import CHARACTER_PROFILES
 from ..utils.ElysianPolicy import (DISABLABLE_FAMILIES, GATE_NAMES, choice_rows, compare_key,
-                                  signet_key, normalize, read_floor, read_score, shop_page)
+                                  signet_key, normalize, read_floor, read_score, shop_page,
+                                  signet_detail_open)
 from ..utils.Logger import Logger
 
 
@@ -101,8 +103,8 @@ def read_settings(context):
     character = role.get("character", "窈窕谍影")
     variant = role.get("variant", "elysian_huashang")
     selected = setting(context, "乐土关内-装甲选择").get("selected")
-    if selected and selected != character:
-        # 角色选项与旧版流派选项分开保存。换人后不能继续使用上一个角色的出招表。
+    if selected:
+        # 同一个 GUI 选项决定出战装甲与打法。仅旧配置没有选角色时才沿用流派字段。
         character = selected
         variants = CHARACTER_PROFILES.get(character, {}).get("variants", {})
         variant = next(iter(variants), "")
@@ -155,6 +157,84 @@ def read_settings(context):
     return result
 
 
+EFFECTS_NODE = "乐土刷级-通用-关卡效果变化"
+
+
+def deep_sequence_routes(sync_buffs, prefer_reduced):
+    """进入新局前先同步增益。减负不可用时保留普通战斗入口。"""
+    routes = [
+        "[JumpBack]" + EFFECTS_NODE,
+        "乐土战前-同步增益" if sync_buffs else "往世乐土-未选择任何增益",
+        "往世乐土-已进入三位导航界面",
+    ]
+    if prefer_reduced:
+        # 命中减负后由专用分支复核，避免点击未生效时跳回普通入口。
+        routes.extend(("往世乐土-点击减负战斗", "往世乐土-点击减负战斗-文字"))
+    routes.append("[JumpBack]往世乐土-点击普通战斗")
+    return routes
+
+
+DEEP_NODE = "往世乐土-已进入深层序列"
+TEAM_NODE = "往世乐土-已进入三位导航界面"
+DEPLOY_NODE = "乐土战前-确认出击"
+PREPARE_FAILED = "乐土战前-准备失败停止"
+
+
+def preparation_action(**params):
+    return {"type": "Custom", "param": {
+        "custom_action": "ElysianPreparation", "custom_action_param": params,
+    }}
+
+
+def mark_difficulty_verified(context, difficulty):
+    """增益核对后还会回到深层页。只在同一配置内撤销难度动作并标记队伍页。"""
+    team = setting(context, TEAM_NODE)
+    if (team.get("step") != "team" or team.get("difficulty") != difficulty
+            or setting(context, DEEP_NODE) != {"step": "difficulty", "difficulty": difficulty}):
+        return False
+    return context.override_pipeline({
+        DEEP_NODE: {"action": "DoNothing"},
+        TEAM_NODE: {"action": preparation_action(**dict(team, verified=True))},
+    })
+
+
+def preparation_patch(context, role, difficulty, only):
+    """把原队伍页的出击后继移到复核后的点击节点，保留各资源包的跳转与 JumpBack。"""
+    team = context.get_node_data(TEAM_NODE) or {}
+    deploy = context.get_node_data(DEPLOY_NODE) or {}
+    routed = parameters(team).get("custom_action") == "ElysianPreparation"
+    original = deploy if routed else team
+    if not role or only:
+        # 复用资源时清除上一局的角色与难度核验结果。试跑和仅接管没有出击入口。
+        patch = {DEEP_NODE: {"action": "DoNothing", "on_error": []},
+                 TEAM_NODE: {"enabled": not only}, DEPLOY_NODE: {"enabled": False}}
+        if routed:
+            patch[TEAM_NODE].update(action=original["action"], next=original["next"], on_error=[])
+        return patch
+    if not deploy:
+        raise ValueError("缺少战前确认出击节点")
+    launch = {"enabled": True}
+    # 仅实际点击出击时接回关内链。调用方若明确改为停在队伍页，保留它的停止动作和后继。
+    if deploy["action"]["type"] == "Click":
+        # 原版队伍节点会自循环补点。出击后旧画面可能残留数秒，不能在加载中再次选人或出击。
+        successors = []
+        for item in original.get("next") or ():
+            name = item.get("name") if isinstance(item, dict) else item.removeprefix("[JumpBack]")
+            if name not in (TEAM_NODE, DEPLOY_NODE):
+                successors.append(item)
+        if not successors:
+            raise ValueError("无法确认出击后的关内流程")
+        launch["next"] = successors
+    return {
+        DEEP_NODE: {"action": preparation_action(step="difficulty", difficulty=difficulty),
+                    "on_error": [PREPARE_FAILED]},
+        TEAM_NODE: {"enabled": True,
+                    "action": preparation_action(step="team", role=role, difficulty=difficulty, verified=False),
+                    "next": [DEPLOY_NODE], "on_error": [PREPARE_FAILED]},
+        DEPLOY_NODE: launch,
+    }
+
+
 class ElysianConfigure(CustomAction):
     def run(self, context, argv):
         try:
@@ -175,19 +255,47 @@ class ElysianConfigure(CustomAction):
                 return ok
             enabled = bool((context.get_node_data("乐土关内-角色配置") or {}).get("enabled", False))
             only = setting(context, "乐土关内-入口配置").get("stage_only") is True
-            # 仅对启用了关内角色的当前任务应用覆盖。
+            trial = setting(context, "乐土关内-试跑配置").get("trial") is True
+            prefer_reduced = (not only and not trial
+                              and setting(context, "乐土战前-减负配置").get("prefer_reduced") is True)
+            difficulty = "" if only or trial else setting(context, "乐土战前-难度配置").get("difficulty", "")
+            if not isinstance(difficulty, str):
+                raise ValueError("挑战难度设置无效")
+            if not enabled and (only or trial or prefer_reduced or difficulty):
+                print("接管、试跑、指定难度或减负战斗需要先选好战斗角色，未发送游戏输入", flush=True)
+                return False
+            pending = "往世乐土-有未完成的进度-直接结算"
+            resume = "往世乐土-继续未完成的挑战"
+            tw = "往世乐土-未完成进度检测"
+            patch = {}
+            # 繁中资源的旧节点会直接点结算。即使只走原版普通战斗，也要保留已有进度。
+            if context.get_node_data(tw):
+                patch[tw] = {
+                    "action": "DoNothing", "next": [resume] if enabled else ["乐土关内-失败停止"],
+                    "focus": {"Node.Recognition.Succeeded": "检测到有未完成的乐土挑战进度"},
+                    "timeout": 10000, "on_error": ["乐土关内-失败停止"],
+                }
             if not enabled:
-                if only or setting(context, "乐土关内-试跑配置").get("trial") is True:
-                    print("仅接管当前局需要先选好关内角色及流派，未发送游戏输入", flush=True)
-                    return False
-                return True
+                patch.update(preparation_patch(context, "", "", False))
+                patch[pending] = {"next": ["乐土关内-失败停止"]}
+                patch[DEEP_NODE]["next"] = deep_sequence_routes(False, False)
+                return context.override_pipeline(patch)
             config = read_settings(context)
             if config["trial"]:
                 only = True
                 config["shop_enabled"] = False
-            patch = {"乐土关内-接管": {"enabled": True,
-                     "action": {"type": "Custom", "param": {
-                         "custom_action": "ElysianStage", "custom_action_param": config}}}}
+            # 同一份资源可能刚跑过试跑或交棒，正式任务要恢复关内接管的领奖链与提示。
+            patch["乐土关内-接管"] = {
+                "enabled": True,
+                "action": {"type": "Custom", "param": {
+                    "custom_action": "ElysianStage", "custom_action_param": config}},
+                "next": ["往世乐土-打完领奖-按住alt"],
+                "focus": {
+                    "Node.Action.Starting": "已识别当前挑战，接管乐土关内流程",
+                    "Node.Action.Succeeded": "关内通关结算完成，继续领取周常奖励",
+                    "Node.Action.Failed": "关内流程未完成，已保留现场及运行记录",
+                },
+            }
             # 小助手原版的“真我刻印选择”是可选 OCR 节点。安卓端留空时，
             # Maa 会把空字符串当成“匹配任意 OCR 文本”，战斗 HUD 的数字也会
             # 被当成刻印并反复点击，导致流程永远进不了战斗。关内接管已经
@@ -198,8 +306,6 @@ class ElysianConfigure(CustomAction):
             # 不再继续执行原版的刻印/领奖/跳转节点，避免同一帧与自循环抢输入。
             patch["往事乐土-乐土开始了"] = {"next": ["乐土关内-接管"]}
             # 有本局进度时只点明确的「继续挑战」。继续后直接等待关内接管，不回到出击循环。
-            pending = "往世乐土-有未完成的进度-直接结算"
-            resume = "往世乐土-继续未完成的挑战"
             patch[pending] = {"next": [resume], "timeout": 10000,
                               "on_error": ["乐土关内-失败停止"]}
             patch[resume] = {
@@ -207,10 +313,7 @@ class ElysianConfigure(CustomAction):
                 "action": "Click", "next": ["乐土关内-接管"], "timeout": 60000,
                 "on_error": ["乐土关内-失败停止"],
             }
-            tw = "往世乐土-未完成进度检测"
-            if context.get_node_data(tw):
-                patch[tw] = {"action": "DoNothing", "next": [resume], "timeout": 10000,
-                             "on_error": ["乐土关内-失败停止"]}
+            if tw in patch:
                 patch[resume]["expected"].append("^繼續挑戰$")
             lobby = "往世乐土-已进入往世乐土"
             patch[lobby] = {"next": [pending] + [
@@ -224,7 +327,16 @@ class ElysianConfigure(CustomAction):
             # 配置动作完成后才进入分流节点，避免框架已读取入口自身的旧 next。
             routes = ["乐土关内-接管", pending]
             if not only:
-                routes += ["往世乐土-总任务层", "往世乐土-已进入往世乐土",
+                # 残留弹窗会透出大厅入口，不能跳到启动/出击流程。
+                guard = "乐土关内-保留未确认弹窗"
+                patch[guard] = {
+                    "recognition": "OCR", "expected": [
+                        "是否放弃并结算", "是否放棄並結算", "^直接结算$", "^直接結算$",
+                        "^挑战积分$", "^挑戰積分$", "挑战结束.*减负战斗", "^挑战成功$"],
+                    "action": "StopTask",
+                    "focus": {"Node.Action.Starting": "无法核对当前进度或成绩，保留弹窗并停止"},
+                }
+                routes += ["[JumpBack]" + EFFECTS_NODE, guard, "往世乐土-总任务层", "往世乐土-已进入往世乐土",
                            "往世乐土-已进入三位导航界面", "往世乐土-已进入深层序列",
                            "[JumpBack]启动并进入游戏"]
             patch["往世乐土-入口分流"] = {
@@ -233,22 +345,10 @@ class ElysianConfigure(CustomAction):
                 "focus": {"Node.Action.Starting": "仅接管当前局，等待关内画面或继续挑战" if only
                           else "先检查当前游戏画面，优先接管关内进度"},
             }
-            # MuMu 当前 1600x900 显示映射到 1280x720 逻辑分辨率时，
-            # 滚动条到底部的色块实际只有约 16 个连续像素；原版要求 30，
-            # 导致“已滑动至最下方”永远识别失败并无限向下滑动。
-            # 只覆盖本次安卓自定义任务，桌面端仍使用原始阈值。
-            patch["往世乐土-增益选择-已滑动至最下方"] = {
-                "recognition": {
-                    "type": "ColorMatch",
-                    "param": {
-                        "roi": [1230, 509, 12, 20],
-                        "upper": [159, 131, 86],
-                        "lower": [159, 131, 86],
-                        "count": 12,
-                        "connected": True,
-                    },
-                }
-            }
+            # 新资源已统一滚动条阈值。仅兼容仍要求 30 像素的旧包，沿用原区域和颜色。
+            bottom = "往世乐土-增益选择-已滑动至最下方"
+            if parameters(context.get_node_data(bottom), "recognition").get("count") == 30:
+                patch[bottom] = {"recognition": {"type": "ColorMatch", "param": {"count": 12}}}
             # 入场及领奖流程复用原识别节点，安卓不发送 PC 的 Alt/Space/Esc。
             patch.update({
                 # MuMu 上“跳过”图标由原节点识别为 [1182, 15, 36, 29]；
@@ -259,7 +359,6 @@ class ElysianConfigure(CustomAction):
                 "往世乐土-战斗-对话ing": {
                     "action": {"type": "Click", "param": {"target": [1200, 30, 1, 1]}}
                 },
-                "往世乐土-已进入深层序列": {"focus": {"Node.Recognition.Succeeded": "进入深层序列，沿用原战前准备流程"}},
             })
             # 领奖链的 Alt 只在安卓端禁用。桌面端游戏画面不主动唤出光标，
             # 这些点击全靠先按 Alt 才生效：禁用后表现是「点了没反应，手动按 Alt
@@ -285,13 +384,9 @@ class ElysianConfigure(CustomAction):
                 }}
             }
             # 开启时始终同步，即使游戏保留了上一周的选择；关闭时保留原入口。
-            patch["往世乐土-已进入深层序列"]["next"] = [
-                "乐土战前-同步增益" if sync_buffs else "往世乐土-未选择任何增益",
-                "往世乐土-已进入三位导航界面",
-                # 减负战斗优先；按钮不可用（模板不匹配）时自动落到下面的普通战斗。
-                "[JumpBack]往世乐土-点击减负战斗",
-                "[JumpBack]往世乐土-点击普通战斗",
-            ]
+            patch.update(preparation_patch(context, config["role"], difficulty, only))
+            patch[DEEP_NODE].update(next=deep_sequence_routes(sync_buffs, prefer_reduced),
+                                    focus={"Node.Recognition.Succeeded": "进入深层序列，核对战前设置"})
             # 预置交棒：HANDOVER_NODES 里的三个准备界面节点属于「克莱茵打灰」的
             # 刷装甲等级链路，往世乐土任务走的是乐土导航入口链，本任务内不会命中
             # 它们；这段覆盖当前不产生实际效果，保留为后续让往世乐土直接复用
@@ -315,12 +410,28 @@ class ElysianConfigure(CustomAction):
             return False
 
 
+def elysian_story_content(rows):
+    """顶栏属于通用剧情控件。接管时再核对说话人位置或乐土专用提示。"""
+    for row in rows:
+        x, y, _, _ = row["box"]
+        text = compare_key(row["text"])
+        if 300 <= x <= 450 and 500 <= y <= 550:
+            # 千劫的名字会被读成干劫；维尔薇的名字前还可能带人格称谓。
+            if text in ("爱莉希雅", "凯文", "伊甸", "阿波尼亚", "千劫", "干劫", "苏", "樱",
+                        "科斯魔", "梅比乌斯", "格蕾修", "华", "帕朵菲莉丝") or text.endswith("维尔薇"):
+                return True
+        if 175 <= x <= 260 and 550 <= y <= 605 and text.startswith(
+                ("欢迎来到菲莉丝的商店", "限时挑战成功", "已获得三个来自同一")):
+            return True
+    return False
+
+
 class ElysianInStage(CustomRecognition):
     def analyze(self, context, argv):
         try:
             result = context.run_recognition("乐土自动-OCR", argv.image)
             rows = [{"text": r.text, "box": list(r.box)} for r in result.all_results] if result and result.hit else []
-            text = normalize("".join(r["text"] for r in rows))
+            text = normalize_stage_text("".join(r["text"] for r in rows))
             if ("挑战得分" in text and "是否放弃" not in text and "当前挑战进度" not in text
                     and any(normalize(r["text"]) == "重新挑战本层" and 700 <= r["box"][0] <= 888
                             and 600 <= r["box"][1] < 690 for r in rows)
@@ -328,10 +439,42 @@ class ElysianInStage(CustomRecognition):
                             and 600 <= r["box"][1] < 690 for r in rows)):
                 return CustomRecognition.AnalyzeResult(box=[0, 0, 1, 1], detail={"scene": "retry"})
             # 前景弹窗会透出后面的刻印或暂停菜单。进度只交给独立的「继续挑战」节点处理。
-            if (any(word in text for word in ("当前挑战进度", "直接结算", "是否放弃并结算",
-                                             "當前挑戰進度", "直接結算", "是否放棄並結算"))
-                    or ("挑战积分" in text and "到达层数" in text)):
+            if any(word in text for word in ("当前挑战进度", "直接结算", "是否放弃并结算",
+                                             "當前挑戰進度", "直接結算", "是否放棄並結算")):
                 return None
+            # 阵亡后的提示页要先点空白，下一页才显示重新挑战与结算两个独立按钮。
+            if ("英桀的刻印" in text and "装甲强化" in text
+                    and any(normalize(r["text"]) == "战斗失败" and 300 <= r["box"][0] <= 460
+                            and 150 <= r["box"][1] <= 245 for r in rows)):
+                return CustomRecognition.AnalyzeResult(box=[0, 0, 1, 1], detail={"scene": "defeat"})
+            result_screen = ("点击空白处关闭界面" in text or "挑战积分" in text
+                             or any(normalize(r["text"]) == "挑战成功" and r["box"][1] < 190 for r in rows))
+            lobby = "命定的歧路" in text and "深层序列" in text and "抵达层数" not in text
+            if result_screen or lobby:
+                # 只在本任务留下近期结算记录时接管。成绩页透出大厅时必须以成绩为准。
+                if not hasattr(context, "get_node_data"):
+                    return None
+                config = setting(context, "乐土关内-接管")
+                if config.get("trial") or not config.get("role") or not config.get("variant"):
+                    return None
+                path = Path(__file__).resolve().parents[3] / "development-notes/pending-settlement-assistant.json"
+                saved = pending_settlement(path, config["role"], config["variant"])
+                if saved and (settlement_matches(rows, text, saved["score"]) if result_screen
+                              else saved["result_seen"]):
+                    return CustomRecognition.AnalyzeResult(box=[0, 0, 1, 1], detail={"scene": "settlement"})
+                return None
+            # 剧情里可能出现「选择刻印」，暂停页的追忆之证说明也会包含「真我的刻印」。
+            if story_controls(rows, text):
+                if not elysian_story_content(rows):
+                    return None
+                return CustomRecognition.AnalyzeResult(box=[0, 0, 1, 1], detail={"scene": "dialogue"})
+            # 单有右上角 X 和一段中文也可能是其他玩法的说明页。
+            detail = signet_detail_open(rows)
+            if detail and not any(s in text for s in ("刻印列表", "刻印详情", "刻印术语", "的刻印",
+                                                      "选择刻印", "当前刻印", "购买刻印", "升级刻印")):
+                return None
+            if detail or owned_signet_page(rows) or stage_pause_page(text):
+                return CustomRecognition.AnalyzeResult(box=[0, 0, 1, 1], detail={"scene": "resume"})
             # 入场界面、战前增益、角色详情均不能触发接管。
             # 未选择时右下角按钮是灰色的，OCR 可能完全读不到“选择刻印”；
             # 用页面标题作为主判据，仍要求同时出现真我/祝福/专属内容，
@@ -345,14 +488,6 @@ class ElysianInStage(CustomRecognition):
             )
             initial = (initial_button or initial_title) and (
                 "祝福" in text or "真我" in text or "专属" in text or "核心" in text
-            )
-            # “真我定制”模板在爱莉对话的背景上偶尔会提前命中。
-            # 对话仍属于入场流程，接管器应先点右上角跳过，再等待
-            # 初始专属刻印页面，而不是把这次识别当成失败退出。
-            dialogue = (
-                any("跳过" in r["text"] for r in rows if r["box"][1] < 100)
-                and "历史" in text
-                and ("爱莉希雅" in text or "开场白" in text)
             )
             floor = read_floor(rows)
             stage_hud = bool("抵达层数-减负层" in text or (floor and (
@@ -372,11 +507,8 @@ class ElysianInStage(CustomRecognition):
             resumed |= shop_page(rows)
             resumed |= bool(initial_title and (initial_button or "当前刻印" in text)
                             and choice_rows(rows))
-            paused = all(word in text for word in ("战况报告", "状态列表", "往世乐土"))
-            resumed |= bool("的刻印" in text and any(normalize(r["text"]) == "刻印列表"
-                            and 450 <= r["box"][0] <= 760 and r["box"][1] < 85 for r in rows))
-            if initial or resumed or paused or dialogue:
-                scene = "initial_signet" if initial else "dialogue" if dialogue else "resume"
+            if initial or resumed:
+                scene = "initial_signet" if initial else "resume"
                 return CustomRecognition.AnalyzeResult(box=[0, 0, 1, 1], detail={"scene": scene})
             return None
         except Exception as exc:

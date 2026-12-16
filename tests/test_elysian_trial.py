@@ -5,6 +5,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import numpy as np
+
 from agent.custom.action.ElysianRun import ElysianRun, RunHalt, matches_armor
 from agent.custom.utils.ElysianPolicy import RunState, gate_order, shop_due, visit_stall
 
@@ -73,6 +75,80 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(r.motion.walk.call_count, 2)
         self.assertNotIn("dy", r.motion.walk.call_args.kwargs)
 
+    @patch("agent.custom.action.ElysianRun.MoveInput.available", return_value=True)
+    def test_keyboard_overshoot_switches_to_turns_only_for_this_gate(self, _available):
+        r = self.r
+        r.nav_steps = 0
+        r.approach("旭光", 718, 80, True)
+        r.motion.walk.assert_called_once_with(r.context, 76, .28, dy=0)
+        r.approach("旭光", 369, 81, True)
+        r.approach("旭光", 628, 90, True)
+        r.approach("旭光", 532, 95, True)
+        self.assertEqual(r.swipe.call_count, 2)
+        self.assertEqual(r.motion.walk.call_count, 2)
+        self.assertNotIn("dy", r.motion.walk.call_args.kwargs)
+        r.approach("无限", 730, 70, True)
+        r.motion.walk.assert_called_with(r.context, 76, .28, dy=0)
+        r.reset_steering()
+        r.approach("旭光", 532, 95, True)
+        r.motion.walk.assert_called_with(r.context, -76, .28, dy=0)
+
+    def test_leaf_over_slash_needs_two_actual_fraction_readings(self):
+        r = self.r
+        r.frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        r.frame[20, 185] = [138, 209, 254]
+        for initial, number, expected in (("抵达层数", "6/17", "抵达层数-6/17"),
+                                         ("抵达层数-67", "6/17", "抵达层数-6/17"),
+                                         ("抵达层数-G/A7", "6/17", "抵达层数-6/17"),
+                                         ("抵达层数-6/A17", "6/A17", "抵达层数-6/A17"),
+                                         ("抵达层数-6A17", "8/17", "抵达层数-6A17")):
+            with self.subTest(initial=initial, number=number):
+                r.context.run_recognition = Mock(side_effect=[
+                    SimpleNamespace(hit=True, filtered_results=[SimpleNamespace(text=value)])
+                    for value in ("抵达层数-6/17", number)])
+                self.frame(row(initial, 96, 11))
+                r.recheck_floor_label()
+                self.assertEqual(r.items[0]["text"], expected)
+                self.assertEqual(r.frame[20, 185].tolist(), [138, 209, 254])
+                masked = r.context.run_recognition.call_args.args[1]
+                self.assertEqual(masked[20, 185].tolist(), [230, 230, 230])
+
+    def test_shop_floor_extra_digit_needs_whole_label_and_number(self):
+        r = self.r
+        self.floor(5)
+        r.trial_shop_floor = 6
+        r.frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        def reading(value):
+            return SimpleNamespace(hit=True, filtered_results=[SimpleNamespace(text=value)])
+        r.context.run_recognition = Mock(side_effect=[reading("抵达层数-6/17"), reading("6/17")])
+        self.frame(row("抵达层数-6/17", 96, 11))
+        r.update_floor()
+        self.assertEqual(r.state.floor, 5)
+        self.frame(row("抵达层数16/17", 96, 13))
+        r.recheck_floor_label()
+        r.update_floor()
+        self.assertEqual(r.state.floor, 6)
+        self.assertEqual(r.context.run_recognition.call_count, 2)
+
+    def test_shop_floor_recheck_never_truncates_a_real_tens_digit(self):
+        r = self.r
+        self.floor(5)
+        r.frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        for target, reads in ((None, []), (7, []), (6, ["抵达层数16/17"]),
+                              (6, ["抵达层数-6/17", "8/17"])):
+            with self.subTest(target=target, reads=reads):
+                r.trial_shop_floor = target
+                r.context.run_recognition = Mock(side_effect=[
+                    SimpleNamespace(hit=True, filtered_results=[SimpleNamespace(text=value)])
+                    for value in reads])
+                self.frame(row("抵达层数16/17", 96, 13))
+                r.recheck_floor_label()
+                with self.assertRaisesRegex(RunHalt, "楼层标志异常"):
+                    r.step()
+                self.assertEqual(r.state.floor, 5)
+                r.motion.walk.assert_not_called()
+                r.combat.run.assert_not_called()
+
     def test_truncated_floor_waits_for_full_read_without_acting(self):
         r = self.r
         self.floor(1)
@@ -90,6 +166,27 @@ class TrialTests(unittest.TestCase):
             self.assertTrue(r.trial_guard())
         with self.assertRaisesRegex(RunHalt, "楼层标志异常"):
             r.step()
+
+    def test_extra_signet_story_is_not_a_card_when_history_is_misread(self):
+        r = self.r
+        self.floor(4)
+        self.frame(row("隐藏", 53, 22), row("万史", 206, 27), row("自动", 1024, 21),
+                   row("跳过", 1152, 21), row("限时挑战成功，额外获得一次选择刻印的机会。", 206, 578))
+        self.assertFalse(r.signet_page())
+        r.step()
+        r.select_signet.assert_not_called()
+        r.click.assert_called_once_with(1200, 40)
+        for _ in range(3):
+            r.step()
+        with self.assertRaisesRegex(RunHalt, "剧情跳过"):
+            r.step()
+
+    def test_single_skip_or_combat_hud_cannot_confirm_dialogue(self):
+        self.frame(row("跳过", 1152, 21), row("自动", 1024, 21))
+        self.assertFalse(self.r.story_page())
+        self.frame(row("隐藏", 53, 22), row("自动", 1024, 21), row("历史", 206, 27),
+                   row("跳过", 1152, 21), row("抵达层数-4/17", 97, 13))
+        self.assertFalse(self.r.story_page())
 
     def test_shop_priority_changes_on_three_and_ends_before_ten(self):
         state = self.r.state
@@ -248,6 +345,58 @@ class TrialTests(unittest.TestCase):
         r.shop.assert_not_called()
         r.combat.run.assert_not_called()
         self.assertEqual(r.click.call_count, 1)
+
+    def test_shop_dialogue_blocks_stall_navigation_until_shop_is_visible(self):
+        r = self.r
+        self.floor(6)
+        r.trial_shop_floor = 6
+        r.merchant_attempts = 1
+        r.detect_gates.return_value = [gate(13)]
+        self.frame(row("隐藏", 56, 23), row("历史", 197, 25), row("自动", 1026, 23),
+                   row("跳过", 1153, 23), row("帕朵菲莉丝", 370, 528))
+        r.step()
+        r.click.assert_called_once_with(1200, 40)
+        self.frame(row("跳过剧情", 510, 265), row("确认", 725, 465))
+        r.step()
+        self.assertEqual(r.click.call_count, 2)
+        self.frame(row("抵达层数-6/17", 98, 14), row("商店", 737, 292))
+        r.step()
+        self.assertEqual(r.click.call_count, 2)
+        self.frame()
+        r.step()
+        r.motion.walk.assert_not_called()
+        r.swipe.assert_not_called()
+        r.detect_gates.assert_not_called()
+        self.frame(row("购买刻印", 32, 111), row("升级刻印", 30, 198), row("购买刻印", 1030, 655))
+        with self.assertRaisesRegex(RunHalt, "未购买"):
+            r.step()
+        self.assertEqual(r.state.result, "试跑已进店")
+        self.assertEqual(r.click.call_count, 2)
+        r.shop.assert_not_called()
+
+    def test_shop_rechecks_prompt_after_transition_timeout(self):
+        r = self.r
+        self.floor(6)
+        r.trial_shop_floor = 6
+        self.frame(row("抵达层数-6/17", 98, 14), row("商店", 737, 292))
+        r.step()
+        r.step()
+        self.assertEqual(r.merchant_attempts, 1)
+        r.merchant_wait_until = time.monotonic() - 1
+        r.step()
+        self.assertEqual(r.merchant_attempts, 2)
+
+    def test_shop_skip_confirmation_is_bounded(self):
+        r = self.r
+        self.floor(6)
+        r.trial_shop_floor = 6
+        self.frame(row("跳过剧情", 510, 265), row("确认", 725, 465))
+        for _ in range(4):
+            r.step()
+        with self.assertRaisesRegex(RunHalt, "确认未生效"):
+            r.step()
+        self.assertEqual(r.click.call_count, 4)
+        r.motion.walk.assert_not_called()
 
     def test_ninth_floor_cannot_leave_even_for_a_shop_gate(self):
         r = self.r

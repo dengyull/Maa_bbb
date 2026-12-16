@@ -79,6 +79,8 @@ class ShopInventory:
 
     def __init__(self):
         self.goods = {}
+        self.sale_glyphs = None
+        self.retry_order = None
         self.page = self.scrolls = self.repeated = self.searches = 0
         self.signature = None
         self.scanned = False
@@ -102,14 +104,25 @@ class ShopInventory:
 
     def locate(self, desired, rows):
         key = signet_key(desired["title"])
+        anchors = []
         for row in rows:
-            if signet_key(row["title"]) == key and row["price"] == desired["price"]:
+            visible = signet_key(row["title"])
+            if visible == key and row["price"] == desired["price"]:
+                self.page = desired["page"]
                 self.searches = 0
                 return row, 0
+            old = self.goods.get(visible)
+            if old and old["price"] == row["price"]:
+                anchors.append((abs(old.get("y", 0) - row.get("y", 0)), old["page"], old.get("y", 0)))
+        # 触底空滑也会累计页码。跨屏时以相对初扫位置偏移最小的在售行校准，只用于寻址。
+        if anchors:
+            self.page = min(anchors)[1]
         if self.searches >= self.MAX_SCROLLS + 2:
             self.searches = 0
             return None, 0
         self.searches += 1
-        direction = -1 if self.page > desired["page"] or self.page == self.MAX_SCROLLS else 1
-        self.page += direction
+        # 滚动后同一页的首件可能还在画面上方。若可见商品初扫时都排在目标之后，继续往回找。
+        above = anchors and min((page, y) for _, page, y in anchors) > (desired["page"], desired.get("y", 0))
+        direction = -1 if above or self.page > desired["page"] or self.page == self.MAX_SCROLLS else 1
+        self.page = max(0, self.page + direction)
         return None, direction

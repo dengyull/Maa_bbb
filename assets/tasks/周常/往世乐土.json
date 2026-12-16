@@ -5,15 +5,16 @@
             "default_check": false,
             "label": "往世乐土",
             "entry": "往世乐土-开始任务层",
-            "description": "可从关内接管，也可从舰桥或乐土大厅出发。中途接管时只勾选本任务，选择与当前队伍匹配的角色和流派。未确认继续挑战入口时保留本局进度。<br/>桌面端请按游戏画面的武器技和必杀键选择资源。U / I 选「纯键盘操作」，E / Q 选「键鼠操作」。<br/>沿用游戏中的角色、装备、难度和助战。17 层完成后任选英桀门进入并退出结算，继续领取周常奖励。",
+            "description": "可从舰桥或乐土大厅出发。新局会按设置选择难度、增益和出战角色，沿用游戏中的装备与助战。中途接管时只勾选本任务，并选择与当前出战装甲一致的战斗角色。未确认继续挑战入口时保留本局进度。<br/>桌面端请按游戏画面的武器技和必杀键选择资源。U / I 选「纯键盘操作」，E / Q 选「键鼠操作」。<br/>击败第 17 层首领并核对积分后，任选英桀门进入第 18 层，选择「放弃并结算」。核对成绩并返回乐土大厅后，继续领取周常奖励。",
             "group": [
                 "周常"
             ],
             "option": [
                 "往世乐土-接管方式",
                 "往世乐土-试跑范围",
+                "往世乐土-减负战斗",
                 "往世乐土-关内角色",
-                "往世乐土-关内流派",
+                "往世乐土-挑战难度",
                 "往世乐土-战前增益选择",
                 "往世乐土-真我刻印自选",
                 "往世乐土-刻印名称优先级",
@@ -49,6 +50,48 @@
                     "pipeline_override": {
                         "乐土关内-入口配置": {
                             "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"stage_only": true}}}
+                        }
+                    }
+                }
+            ]
+        },
+        "往世乐土-挑战难度": {
+            "controller": ["桌面端", "安卓端"],
+            "label": "挑战难度",
+            "type": "select",
+            "default_case": "沿用游戏设置",
+            "description": "仅在完整流程新开局时生效。指定难度时，请从舰桥、乐土大厅或深层序列页面开始，助手会在选择增益前核对积分倍率。接管已有挑战和试跑时保留原难度。自动结算通常需要至少 18000 分，低于此分数仅支持已核验的 14000 或 15400 分减负局。",
+            "cases": [
+                {"name": "沿用游戏设置", "pipeline_override": {"乐土战前-难度配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"difficulty": ""}}}}}},
+                {"name": "1", "label": "空无 · ×1", "pipeline_override": {"乐土战前-难度配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"difficulty": "1"}}}}}},
+                {"name": "1.5", "label": "死荫 · ×1.5", "pipeline_override": {"乐土战前-难度配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"difficulty": "1.5"}}}}}},
+                {"name": "1.75", "label": "劫烧 · ×1.75", "pipeline_override": {"乐土战前-难度配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"difficulty": "1.75"}}}}}},
+                {"name": "2", "label": "沦没 · ×2", "pipeline_override": {"乐土战前-难度配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"difficulty": "2"}}}}}},
+                {"name": "2.25", "label": "戒约 · ×2.25", "pipeline_override": {"乐土战前-难度配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"difficulty": "2.25"}}}}}},
+                {"name": "2.5", "label": "侵蚀 · ×2.5", "pipeline_override": {"乐土战前-难度配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"difficulty": "2.5"}}}}}},
+                {"name": "2.75", "label": "终尽 · ×2.75", "pipeline_override": {"乐土战前-难度配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"difficulty": "2.75"}}}}}}
+            ]
+        },
+        "往世乐土-减负战斗": {
+            "controller": ["桌面端", "安卓端"],
+            "label": "减负战斗",
+            "type": "select",
+            "default_case": "普通战斗",
+            "description": "仅完整流程新开局时生效。减负模式第 1 至 7 层只选刻印，没有商店，第 8 层开始战斗。至少通关一层非减负层才能获得结算奖励。<br/>未识别到减负按钮时可走普通入口。点击减负按钮后只重试减负，仍无法进入时停止。试跑和已有进度不切换模式。",
+            "cases": [
+                {
+                    "name": "普通战斗",
+                    "pipeline_override": {
+                        "乐土战前-减负配置": {
+                            "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"prefer_reduced": false}}}
+                        }
+                    }
+                },
+                {
+                    "name": "优先减负",
+                    "pipeline_override": {
+                        "乐土战前-减负配置": {
+                            "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"prefer_reduced": true}}}
                         }
                     }
                 }
@@ -131,7 +174,7 @@
                 "安卓端"
             ],
             "label": "战斗角色",
-            "description": "按装甲强化列表选出战角色。菜单名后的刻印为推荐顺序。游戏内需先选好角色和装备。",
+            "description": "新局自动选择这套装甲出战，并使用对应打法。角色名后列出推荐的专属刻印。请提前配好装备，强袭、紫苑和樱桃炸弹需开启对应增幅核心。接管和试跑不会更换角色，请选择与当前出战装甲一致的角色。",
             "type": "select",
             "default_case": "窈窕谍影",
             "cases": [
@@ -293,7 +336,7 @@
             "label": "商店策略",
             "type": "select",
             "default_case": "自动购买",
-            "description": "正常购买在打完第 7、15 层后优先进店，第 7 层没有商店门时在第 8 层后补找一次。只用局内银币。试跑进店即停。",
+            "description": "开启自动购买后，普通模式在第 7 层战后找商店门，未进店时在第 8 层战后补找。减负模式从第 8 层战后开始找店。两种模式都会在第 15 层战后再找一次。只用局内银币。试跑进店即停。",
             "cases": [
                 {
                     "name": "自动购买",
@@ -598,7 +641,7 @@
                 "桌面端"
             ],
             "label": "商店策略",
-            "description": "正常购买在打完第 7、15 层后优先进店，第 7 层没有商店门时在第 8 层后补找一次。只用局内银币。试跑进店即停。",
+            "description": "开启自动购买后，普通模式在第 7 层战后找商店门，未进店时在第 8 层战后补找。减负模式从第 8 层战后开始找店。两种模式都会在第 15 层战后再找一次。只用局内银币。试跑进店即停。",
             "type": "select",
             "cases": [
                 {

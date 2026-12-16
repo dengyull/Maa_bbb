@@ -1,4 +1,23 @@
 {
+    "乐土战前-减负配置": {
+        "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"prefer_reduced": false}}}
+    },
+    "乐土战前-难度配置": {
+        "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"difficulty": ""}}}
+    },
+    "乐土战前-确认出击": {
+        "enabled": false,
+        "recognition": {"type": "TemplateMatch", "param": {
+            "roi": [0, 62, 98, 95], "template": ["周常/往世乐土/导航/已进入三位选择界面.png"]
+        }},
+        "action": {"type": "Click", "param": {"target": [1006, 647, 246, 51]}},
+        "post_delay": 1000,
+        "on_error": ["乐土战前-准备失败停止"]
+    },
+    "乐土战前-准备失败停止": {
+        "action": "StopTask",
+        "focus": {"Node.Action.Starting": "未确认挑战难度或出战角色，保留现场并停止出击"}
+    },
     "乐土战前-同步配置": {
         "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"enabled": true, "last_two": true}}}
     },

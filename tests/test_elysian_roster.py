@@ -1,4 +1,4 @@
-"""从小助手角色与流派下拉框回放全角色连招。仅加载本地 Maa 资源，所有输入在内存中记录。"""
+"""从战斗角色选项及旧流派配置回放全角色连招。仅加载本地 Maa 资源，所有输入在内存中记录。"""
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -104,7 +104,7 @@ class RosterTests(unittest.TestCase):
         roles = self.options[ROLE]["cases"]
         variants = self.options[BUILD]
         self.assertIn(ROLE, self.task["task"][0]["option"])
-        self.assertIn(BUILD, self.task["task"][0]["option"])
+        self.assertNotIn(BUILD, self.task["task"][0]["option"])
         self.assertGreaterEqual(len(roles), 68)
         self.assertCountEqual([case["name"] for case in roles], list(CHARACTER_PROFILES))
         follow = next(c for c in variants["cases"] if c["name"] == variants["default_case"])

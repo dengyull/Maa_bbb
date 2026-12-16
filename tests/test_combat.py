@@ -5,6 +5,9 @@ import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
 
+import numpy as np
+from PIL import Image, ImageDraw
+
 with patch.dict(sys.modules, {
     "maa.custom_action": NS(CustomAction=object),
     "maa.context": NS(Context=object),
@@ -29,6 +32,7 @@ class Context:
         self.fail = None
         self.clock = 0.0
         self.key = 74
+        self.support_key = 70
 
     def sleep(self, seconds):
         self.clock += seconds
@@ -42,6 +46,8 @@ class Context:
             if self.desktop:
                 return {"action": {"type": "KeyDown", "param": {"key": self.key}}}
             return {"action": "TouchDown"}
+        if self.desktop and name == "角色战斗-按键-elysian_support":
+            return {"action": {"type": "ClickKey", "param": {"key": self.support_key}}}
         if self.desktop and name.startswith(("桌面-", "角色战斗-按键-")):
             return {"action": "ClickKey"}
 
@@ -83,6 +89,123 @@ class CombatTests(unittest.TestCase):
             self.ctx.frames = [status]
             self.engine.run(self.ctx, args())
             self.assertEqual(self.ctx.actions, [])
+
+    def test_bianli_uses_weapon_and_spaces_desktop_ultimates(self):
+        params = args("时序之律者", "elysian_bianli", "遍历")
+        node = self.ctx.get_node_data
+        keys = {"角色战斗-按键-weapon": 85, "角色战斗-按键-ultimate": [73]}
+        self.ctx.get_node_data = lambda name: (
+            {"action": {"type": "ClickKey", "param": {"key": keys[name]}}} if name in keys else node(name)
+        )
+        self.assertTrue(self.engine.weapon_ultimate_keyboard(self.ctx))
+        self.ctx.run_recognition = Mock(return_value=NS(hit=False))
+        ready = np.zeros((720, 1280, 3), dtype=np.uint8)
+        ready[518:591, 1170:1243] = 255
+        ready[530:578, 1182:1230] = (55, 180, 250)
+        ready[547:561, 1199:1213] = 255
+        self.assertFalse(role.keyboard_ultimate_ready(ready))
+        ready[572:592, 1108:1128] = 245
+        dark = np.zeros_like(ready)
+        glare = ready.copy()
+        glare[596:601, 1200:1216] = 240
+        self.assertFalse(role.keyboard_ultimate_ready(glare))
+        self.assertFalse(role.keyboard_ultimate_ready(ready[:680]))
+        for at, frame, extra in ((0, ready, ["support_1", "support_2", "ultimate"]),
+                                 (2, ready, []), (16, dark, []), (18, ready, ["ultimate"])):
+            def current_frame(_):
+                return dark if any(name.endswith("-ultimate") for name, _ in self.ctx.actions) else frame
+            self.engine._battle_frame = Mock(side_effect=current_frame)
+            self.ctx.actions.clear()
+            self.ctx.clock = at
+            self.assertTrue(self.engine.run(self.ctx, params))
+            self.assertEqual([node.removeprefix("角色战斗-按键-") for node, _ in self.ctx.actions],
+                             extra + ["weapon"] * 4)
+
+        self.ctx.actions.clear()
+        self.ctx.clock = 35
+        self.engine._battle_frame = Mock(return_value=ready)
+        self.assertTrue(self.engine.run(self.ctx, params))
+        moves = [node.removeprefix("角色战斗-按键-") for node, _ in self.ctx.actions]
+        self.assertEqual(moves, ["support_1", "support_2", "ultimate", "ultimate"] + ["weapon"] * 4)
+        keys["角色战斗-按键-ultimate"] = 81
+        self.assertFalse(self.engine.weapon_ultimate_keyboard(self.ctx))
+
+    def test_huashang_waits_for_sp_and_icon_and_limits_ultimate_per_floor(self):
+        params = args("窈窕谍影", "elysian_huashang", "华裳")
+        node = self.ctx.get_node_data
+        keys = {"角色战斗-按键-weapon": 85, "角色战斗-按键-ultimate": 73}
+        self.ctx.get_node_data = lambda n: (
+            {"action": {"type": "ClickKey", "param": {"key": keys[n]}}} if n in keys else node(n))
+        self.ctx.run_recognition = Mock(return_value=NS(hit=False))
+        ready = np.zeros((720, 1280, 3), dtype=np.uint8)
+        ready[518:591, 1170:1243] = 255
+        ready[530:578, 1182:1230] = (55, 180, 250)
+        ready[547:561, 1199:1213] = 255
+        ready[572:592, 1108:1128] = 245
+        dark = np.zeros_like(ready)
+
+        def run(sp, image=ready):
+            self.ctx.actions.clear()
+            params.custom_action_param.update(floor=8, sp=sp)
+            self.engine._battle_frame = Mock(side_effect=lambda _: dark if any(
+                name.endswith("-ultimate") for name, _ in self.ctx.actions) else image)
+            self.assertTrue(self.engine.run(self.ctx, params))
+            moves = [name.rsplit("-", 1)[1] for name, _ in self.ctx.actions]
+            self.assertEqual(moves[-4:], ["weapon"] * 4)
+            return moves.count("ultimate")
+
+        for sp, frame in ((None, ready), (99, ready), (101, dark)):
+            self.assertEqual(run(sp, frame), 0)
+            self.assertFalse(self.engine.ultimate_at)
+        self.assertEqual(run(100), 1)
+        self.ctx.clock += 35
+        self.assertEqual(run(180), 0)
+        self.engine.ultimate_at.clear()  # 换层
+        self.assertEqual(run(115), 1)
+        self.engine.ultimate_at.clear()
+        keys["角色战斗-按键-ultimate"] = 81
+        self.assertEqual(run(115), 0)
+        keys["角色战斗-按键-ultimate"] = 73
+        self.ctx.actions.clear()
+        self.engine._refresh_gate = Mock(return_value=True)
+        self.assertTrue(self.engine.run(self.ctx, params))
+        self.assertFalse(self.ctx.actions)
+
+    def test_bianli_touch_mode_stays_weapon_only_after_supports(self):
+        self.ctx.desktop = False
+        self.assertTrue(self.engine.run(self.ctx, args("时序之律者", "elysian_bianli", "遍历")))
+        touches = [params["target"][:2] for _, params in self.ctx.actions]
+        self.assertEqual(touches, [role.MUMU_TOUCH_ACTIONS[action] for action in
+                                   ["support_1", "support_2"] + ["weapon"] * 4])
+
+    def test_charged_support_skips_only_disabled_keyboard_icon(self):
+        # 回放第 8 层的禁止圆圈与第 7 层的高亮图案，充能读数均为 600/600。
+        view = Image.new("RGB", (1280, 720), (142, 66, 102))
+        draw = ImageDraw.Draw(view)
+        draw.ellipse((1015, 495, 1083, 563), outline="gold", width=3)
+        draw.ellipse((1029, 508, 1069, 548), outline=(173, 130, 150), width=5)
+        ring_only = np.array(view)
+        draw.line((1036, 541, 1062, 515), fill=(173, 130, 150), width=5)
+        disabled = np.array(view)
+        draw.ellipse((1026, 506, 1072, 552), fill=(125, 52, 112))
+        draw.regular_polygon((1049, 529, 22), n_sides=5, outline="white", width=4)
+        draw.line((1035, 542, 1063, 514), fill="white", width=4)
+        lit = np.array(view)
+        support = "角色战斗-按键-elysian_support"
+        self.ctx.run_recognition = Mock(return_value=NS(hit=True, all_results=[NS(text="600/600")]))
+        for key, frame, expected in ((70, disabled, False), ([70], disabled, False),
+                                     (70, lit, True), (70, ring_only, True),
+                                     (84, disabled, True), (70, disabled[:680], True)):
+            with self.subTest(key=key, shape=frame.shape, expected=expected):
+                self.ctx.actions.clear()
+                self.ctx.support_key = key
+                engine = role.CharacterCombat(self.stop)
+                engine._battle_frame = Mock(return_value=frame)
+                engine._timed_hold = Mock(return_value=True)
+                self.assertTrue(engine.run(self.ctx, args("逆命魔龙·降临！", "elysian_coraliedragon", "狩焰")))
+                actions = [name for name, _ in self.ctx.actions]
+                self.assertEqual(support in actions, expected)
+                self.assertEqual(actions.count("角色战斗-按键-weapon"), 3)
 
     def test_hold_across_rounds_and_release_original_key(self):
         self.ctx.key = 75

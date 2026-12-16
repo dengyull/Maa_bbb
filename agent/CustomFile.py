@@ -21,6 +21,7 @@ from agent.custom.action.Role.Mobius import Mobius  # 梅比乌斯
 from agent.custom.action.Role.CharacterCombat import CharacterCombat
 from agent.custom.action.ElysianRun import AssistantElysianRun, ElysianPause
 from agent.custom.action.ElysianBuffSync import ElysianBuffSync
+from agent.custom.action.ElysianPreparation import ElysianPreparation
 from agent.custom.action.SuperstringCombat import SuperstringCombat
 from agent.custom.action.ElysianIntegration import (
     ElysianConfigure,
@@ -54,6 +55,11 @@ class ElysianConfigure_Cls(ElysianConfigure):
 
 @AgentServer.custom_action("ElysianBuffSync")
 class ElysianBuffSync_Cls(ElysianBuffSync):
+    pass
+
+
+@AgentServer.custom_action("ElysianPreparation")
+class ElysianPreparation_Cls(ElysianPreparation):
     pass
 
 

@@ -5,7 +5,7 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 
 import jsonc
 import numpy as np
@@ -13,7 +13,7 @@ from maa.resource import Resource
 from maa.tasker import LoggingLevelEnum, Tasker
 
 from agent.custom.action.ElysianIntegration import ElysianConfigure, ElysianInStage, handover_patch
-from agent.custom.action.ElysianRun import ElysianRun, RunHalt
+from agent.custom.action.ElysianRun import ElysianRun, RunHalt, read_keyboard_sp
 from agent.custom.utils.ElysianVision import shop_row_selected
 
 
@@ -64,6 +64,82 @@ class RunTests(unittest.TestCase):
         r.update_floor()
         r.update_floor()
         return r
+
+    def test_dragon_does_not_look_for_gates_during_dark_ultimate_animation(self):
+        r = self.navigation()
+        r.state.role, r.state.variant = "逆命魔龙·降临！", "elysian_coraliedragon"
+        r.state.floor = 12
+        r.state.role_verified = r.state.build_verified = True
+        r.final_exit = r.fresh_run = False
+        r.arena = Mock(side_effect=[True, False])
+        r.combat_args = SimpleNamespace(custom_action_param={})
+        r.navigate = Mock()
+        self.frame(line("抵达层数-12/17", 97, 13), line("得分6300", 42, 92),
+                   line("MHT-3B天堂使者", 365, 10), line("x9", 855, 23))
+        with patch("agent.custom.action.ElysianRun.time.monotonic", return_value=100) as clock:
+            r.combat.run = Mock(side_effect=lambda *_: setattr(clock, "return_value", 106) or True)
+            r.step()
+            clock.return_value = 111
+            r.step()
+            r.navigate.assert_not_called()
+            self.assertEqual(r.state.phase, "等待领奖")
+            clock.return_value = 115
+            r.navigate_after_battle()
+            r.navigate.assert_called_once()
+
+    def test_huashang_sp_reads_only_complete_and_unambiguous_keyboard_hud(self):
+        sp = line("115/265", 755, 691)
+        self.assertEqual(read_keyboard_sp([sp, line("600/600", 1000, 485)]), 115)
+        self.assertEqual(read_keyboard_sp([line("99／187", 755, 691)]), 99)
+        self.assertIsNone(read_keyboard_sp([sp, line("75/265", 755, 691)]))
+        for text in ("115265", "214/180", "188/20", "1/3"):
+            self.assertIsNone(read_keyboard_sp([line(text, 755, 691)]))
+
+    def test_huashang_stops_on_score_or_save_even_without_starting_score(self):
+        r = self.navigation()
+        r.state.role, r.state.variant = "窈窕谍影", "elysian_huashang"
+        r.state.floor = 8
+        r.combat_score = 3500
+        self.frame(line("得分4900", 33, 87))
+        self.assertTrue(r.score_reward_pending((8, 17)))
+        r.combat_score, r.score_wait_until = None, 0
+        self.frame(line("当前层数已保存", 540, 183))
+        self.assertTrue(r.score_reward_pending(None))
+        self.frame(line("抵达层数-8/17", 55, 20))
+        self.assertTrue(r.score_reward_pending((8, 17)))
+        self.assertFalse(r.final_clear)
+
+    def test_bianli_stops_input_when_kill_score_precedes_disabled_buttons(self):
+        r = self.navigation()
+        r.state.role, r.state.variant = "时序之律者", "elysian_bianli"
+        r.state.floor = 8
+        r.combat_score = 3500
+        self.frame(line("抵达层数-8/17", 55, 20), line("得分4900", 33, 87))
+        self.assertTrue(r.score_reward_pending((8, 17)))
+        self.assertFalse(r.final_clear)
+
+    def test_dragon_waits_for_results_after_score_rises_with_active_skills(self):
+        r = self.navigation()
+        r.state.role = "逆命魔龙·降临！"
+        r.state.variant = "elysian_coraliedragon"
+        r.state.floor = 8
+        r.state.role_verified = r.state.build_verified = True
+        r.final_exit = r.fresh_run = False
+        r.arena = Mock(return_value=True)
+        r.combat.run = Mock()
+        self.frame(line("抵达层数-8/17", 55, 20), line("得分3500", 33, 87))
+        self.assertFalse(r.score_reward_pending((8, 17)))
+        self.frame(line("抵达层数-8/17", 55, 20), line("得分4900", 33, 87))
+        r.step()
+        r.combat.run.assert_not_called()
+        self.assertEqual(r.state.phase, "等待领奖")
+        self.assertFalse(r.final_clear)
+        r.score_wait_until = time.monotonic() - 1
+        self.assertFalse(r.score_reward_pending((8, 17)))
+        self.frame(line("抵达层数-9/17", 55, 20), line("得分5250", 33, 87))
+        r.update_floor()
+        r.update_floor()
+        self.assertFalse(r.score_reward_pending((9, 17)))
 
     def test_panel_merges_partial_titles_and_ignores_body_and_disabled_gate(self):
         r = self.navigation()
@@ -281,6 +357,44 @@ class RunTests(unittest.TestCase):
         r.click.assert_not_called()
         r.context.tasker.controller.post_click_key.assert_not_called()
 
+    def test_floor_twelve_fading_prompts_do_not_spend_gate_attempts(self):
+        r = self.navigation()
+        r.state.floor = 12
+        r.keyboard_layout = Mock(return_value=True)
+        r.detect_gates.return_value = [gate(9)]
+        floor = line("抵达层数-12/17", 98, 14)
+        # 20261216-002022，00:25:18、31 两个残影均在下一次观察时消失。
+        for box in ([740, 295, 24, 10], [738, 292, 28, 15]):
+            self.frame(floor, {"text": "前往", "box": box})
+            r.navigate()
+            self.assertEqual(r.state.phase, "复核前往提示")
+            self.frame(floor)
+            r.navigate()
+            self.assertEqual(r.enter_attempts, 0)
+            self.assertIsNone(r.enter_pending)
+            r.click.assert_not_called()
+            r.context.tasker.controller.post_click_key.assert_not_called()
+        # 00:25:41 出现锚点说明和完整提示，应立即交互。
+        self.frame(floor, line("启动传送锚点", 28, 283), line("下一层战斗结束后获得「鏖灭」的刻", 40, 315),
+                   {"text": "前往", "box": [720, 291, 48, 18]})
+        r.navigate()
+        self.assertEqual((r.state.target, r.enter_attempts, r.enter_pending), ("鏖灭", 1, 12))
+        r.context.tasker.controller.post_click_key.assert_called_once_with(82)
+        self.assertNotIn("首领", (r.output / "events.log").read_text(encoding="utf-8"))
+
+    def test_unnamed_prompt_needs_two_independent_frames_and_stays_unnamed(self):
+        r = self.navigation()
+        self.frame(line("前往", 1100, 425))
+        r.navigate()
+        r.navigate()  # 同一帧重读不能作为第二次确认。
+        r.click.assert_not_called()
+        self.frame(line("前往", 1100, 425))
+        r.navigate()
+        r.click.assert_called_once_with(1195, 435, 1.2)
+        self.assertEqual(r.enter_pending, 1)
+        self.assertEqual(r.state.target, "")
+        self.assertIn("门名未确认", r.last_message)
+
     def test_desktop_retries_with_r_only_after_same_floor_confirmed(self):
         r = self.navigation()
         # 恰好最后一步到门前时，必须还能交互。
@@ -321,11 +435,12 @@ class RunTests(unittest.TestCase):
         r.wait_gate_entry()
         r.wait_gate_entry()
         self.assertEqual(r.enter_pending, 6)
-        r.enter_pending = r.state.floor = 7
-        r.wait_gate_entry()
-        self.assertEqual(r.enter_pending, 7)
-        r.wait_gate_entry()
-        self.assertIsNone(r.enter_pending)
+        for floor in (7, 8):
+            r.enter_pending = r.state.floor = floor
+            r.wait_gate_entry()
+            self.assertEqual(r.enter_pending, floor)
+            r.wait_gate_entry()
+            self.assertIsNone(r.enter_pending)
         r.motion.walk.assert_not_called()
 
     def test_blind_interaction_requires_three_matching_names(self):
@@ -599,6 +714,55 @@ class RunTests(unittest.TestCase):
         self.assertIsNone(r.shop_pending)
         r.click.assert_not_called()
 
+    def test_bottom_four_line_sale_requires_three_matching_glyphs_and_exact_debit(self):
+        r = self.navigation()
+        tabs = (line("购买刻印", 58, 90), line("升级刻印", 60, 150))
+        title = "撕裂暗空之「角」"
+        # 第 16 层末件，固定底栏只露出红字顶部。用不同笔画模拟同店的三个字。
+        row = (line(title, 370, 460), line("普通", 1189, 464),
+               line("使用必杀技时", 369, 498), line("秒造成25%攻击力", 372, 528),
+               line("触发间隔", 373, 554), line("害提高20%", 372, 579))
+        glyphs = np.zeros((7, 66, 3), dtype=np.uint8)
+        glyphs[:2, :19] = glyphs[:, 16:19] = (116, 138, 255)
+        glyphs[1::2, 24:42] = glyphs[:, 27:30] = (116, 138, 255)
+        glyphs[2:5, 45:65] = glyphs[:, 45:65:5] = (116, 138, 255)
+        r.frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        r.frame[615:622, 380:446] = glyphs
+        self.frame(*tabs, line("508", 1177, 21), *row)
+        self.assertFalse(r.confirmed_shop_sale(title))  # 还没有完整样本
+        r.frame[497:504, 380:446] = glyphs
+        self.frame(*tabs, line("737", 1177, 21), line("栖影的「C」", 372, 393),
+                   line("已售罄", 377, 493))
+        r.shop_pending = ("栖影的「C」", 966, 229, time.monotonic())
+        r.shop()
+        self.assertTrue(r.state.has("栖影的「C」"))
+        self.frame(*tabs, line("508", 1177, 21), *row)
+        for index in range(3):
+            r.frame[615:622, 380:446] = glyphs
+            r.frame[615:622, 380+22*index:402+22*index] = 0
+            self.assertFalse(r.confirmed_shop_sale(title))
+        r.frame[615:622, 380:446] = (116, 138, 255)
+        self.assertFalse(r.confirmed_shop_sale(title))
+        r.frame[615:622, 380:446] = glyphs
+        for items in (row[:-1], row + (line("229", 1153, 571),),
+                      row + (line("普通", 1190, 573),), row + (line(title, 373, 160),)):
+            self.frame(*tabs, line("508", 1177, 21), *items)
+            self.assertFalse(r.confirmed_shop_sale(title))
+        self.frame(*tabs, line("508", 1177, 21), *row)
+        r.shop_pending = (title, 737, 228, time.monotonic())
+        r.shop()
+        self.assertFalse(r.state.has(title))
+        r.shop_pending = (title, 737, 229, time.monotonic())
+        r.shop()
+        self.assertTrue(r.state.has(title))
+        self.assertIsNone(r.shop_pending)
+        r.click.assert_not_called()
+        r.swipe.assert_not_called()
+        self.frame(line("2/17", 50, 20))
+        r.update_floor()
+        r.update_floor()
+        self.assertIsNone(r.inventory.sale_glyphs)
+
     def test_bad_currency_read_is_bounded(self):
         r = self.runner
         self.frame()
@@ -700,6 +864,122 @@ class RunTests(unittest.TestCase):
         self.assertFalse(r.result_matches(19800))
         self.frame(*(row for row in r.items if row["text"] != "18"))
         self.assertFalse(r.result_matches(22000))
+
+    def test_reduced_score_cannot_end_an_unverified_or_normal_run(self):
+        r = self.navigation()
+        r.state.floor = 17
+        r.final_gate_clicked = r.final_exit = False
+        r.navigate = Mock()
+        self.frame(line("17/17", 55, 20), line("得分：15400", 33, 87))
+        r.navigate_after_battle()
+        self.assertFalse(r.final_clear)
+        self.frame(line("18/17", 55, 20), line("得分：15400", 33, 87))
+        r.update_floor()
+        r.step()
+        self.assertFalse(r.final_clear or r.final_exit)
+        self.frame(line("挑战成功", 980, 130), line("15400", 1080, 230),
+                   line("点击空白处关闭界面", 560, 640))
+        self.assertFalse(r.result_matches(15400))
+
+    def test_reduced_boss_actual_score_is_lower_than_entrance_estimate(self):
+        r = self.navigation()
+        r.state.floor = 17
+        r.state.role_verified = r.state.build_verified = True
+        r.final_gate_clicked = r.final_exit = False
+        r.navigate = Mock()
+        self.frame(line("17/17", 55, 20), line("得分14000", 60, 96))
+        r.navigate_after_battle()
+        self.assertFalse(r.final_clear)
+        r.reduced_run = True
+        r.navigate_after_battle()
+        self.assertEqual(r.clear_score, 14000)
+        r.final_gate_clicked = True
+        self.frame(line("18/18", 55, 20), line("得分15400", 60, 96))
+        r.update_floor()
+        r.update_floor()
+        self.assertFalse(r.final_exit)
+        self.frame(line("18/18", 55, 20), line("得分14000", 60, 96))
+        r.update_floor()
+        self.assertTrue(r.final_exit)
+        self.frame(line("挑战结束（减负战斗）", 597, 131), line("到达层数", 398, 193),
+                   line("18", 410, 228), line("挑战积分", 1081, 193),
+                   line("14000", 1058, 227), line("点击空白处关闭界面", 540, 614))
+        self.assertTrue(r.result_matches(14000))
+        self.assertFalse(r.result_matches(15400))
+
+    def test_reduced_x175_requires_boss_score_and_matching_extra_room(self):
+        r = self.navigation()
+        r.state.floor = 0
+        r.state.role_verified = r.state.build_verified = True
+        r.final_gate_clicked = r.final_exit = r.settlement_result_seen = False
+        r.navigate = Mock()
+        self.frame(line("抵达层数-减负层", 55, 20))
+        r.step()
+        self.frame(line("抵达层数-第8层", 55, 20))
+        r.step()
+        r.step()
+        self.assertEqual(r.state.floor, 8)
+        self.assertFalse(r.reduced_hud)
+        r.state.floor = 17
+        self.frame(line("17/17", 55, 20), line("得分：15300", 33, 87))
+        r.navigate_after_battle()
+        self.assertFalse(r.final_clear)
+        self.frame(line("17/17", 55, 20), line("得分：15400", 33, 87))
+        r.navigate_after_battle()
+        self.assertTrue(r.final_clear)
+        self.assertEqual(r.clear_score, 15400)
+        r.final_gate_clicked = True
+        self.frame(line("18/17", 55, 20), line("得分：15400", 33, 87))
+        r.update_floor()
+        self.assertFalse(r.final_exit)
+        self.frame(line("18/17", 55, 20), line("得分：15300", 33, 87))
+        r.step()
+        self.assertFalse(r.final_exit)
+        r.click.assert_not_called()
+        self.frame(line("18/17", 55, 20), line("得分：15400", 33, 87))
+        r.step()
+        self.assertTrue(r.final_exit)
+        r.click.assert_called_once_with(43, 36)
+        r.checkpoint = r.output / "pending.json"
+        self.frame(line("是否放弃并结算", 390, 350), line("放弃", 420, 460))
+        r.step()
+        self.assertTrue(r.settlement_requested)
+        self.frame(line("挑战结束（减负战斗）", 597, 131), line("到达层数", 398, 193),
+                   line("18", 410, 228), line("挑战积分", 1081, 193),
+                   line("15400", 1058, 227), line("点击空白处关闭界面", 540, 614))
+        r.step()
+        self.assertTrue(r.settlement_result_seen)
+        self.frame(line("命定的歧路", 1080, 180), line("深层序列", 1020, 100))
+        with self.assertRaisesRegex(RunHalt, "已完成"):
+            r.step()
+        self.assertEqual(r.state.result, "通关")
+
+    def test_settlement_does_not_dismiss_result_while_lobby_background_loads(self):
+        r = self.navigation()
+        r.state.floor = r.state.total = 18
+        r.final_clear = r.final_exit = True
+        r.clear_score = 14000
+        r.settlement_animation_waits = 0
+        r.settlement_result_seen = False
+        r.checkpoint = r.output / "pending.json"
+        r.progress_at = time.monotonic() - 60  # 已花较长时间核对暂停菜单中的刻印
+        self.frame(line("是否放弃并结算", 390, 350), line("放弃", 420, 460))
+        r.step()
+        self.frame(line("战斗失败", 600, 305))
+        r.step()
+        r.click.reset_mock()
+        self.frame()
+        r.step()
+        self.frame(line("命定的歧路", 1050, 300), line("深层序列", 1060, 122))
+        r.step()
+        self.frame(line("点击空白处关闭界面", 540, 614))
+        for _ in range(3):
+            r.step()
+        with self.assertRaisesRegex(RunHalt, "保留成绩页"):
+            r.step()
+        r.context.tasker.controller.post_click_key.assert_not_called()
+        r.click.assert_not_called()
+        self.assertFalse(r.settlement_result_seen)
 
     def test_end_room_requires_confirmed_floor_and_matching_result_score(self):
         r = self.navigation()

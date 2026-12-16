@@ -5,7 +5,7 @@
     "requires_signet": "悬光",
     "damage_type": "物理",
     "opening": ["support_1", "support_2"],
-    "cycle": ["weapon", "attack", "ultimate", "ultimate"],
+    "cycle": ["weapon", "attack", "attack", "attack", "attack", "ultimate", "ultimate"],
     "interval_ms": 175,
     "support_interval_s": 30,
     "elysian_support": true,
@@ -17,7 +17,7 @@
     "action_delay_ms": {
       "ultimate": 630
     },
-    "style": "非星环流先点武器再接一次普攻，随后分两次点按必杀完成斩击，动作收尾后从武器重新起手。",
+    "style": "悬光流以武器技起手，连续四次普攻回能。纯键盘逐段核对必杀是否亮起，未亮时继续普攻，保留星环。",
     "sources": ["https://news.17173.com/content/02052026/182621819.shtml", "https://bh3.mihoyo.com/news/694/162560", "https://rentry.org/ElysianRealm"]
   }
 }

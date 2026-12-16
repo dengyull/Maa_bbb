@@ -237,7 +237,7 @@
         "action": "Click",
         "post_delay": 500
     },
-    //下半,先划到到最下方
+    // 1280×720 实测到底后仅有约 16 个连续像素命中滚动条颜色。
     "往世乐土-增益选择-已滑动至最下方": {
         "recognition": {
             "type": "ColorMatch",
@@ -258,7 +258,7 @@
                     131,
                     86
                 ],
-                "count": 30,
+                "count": 12,
                 "connected": true
             }
         },

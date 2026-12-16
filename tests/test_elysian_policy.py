@@ -6,7 +6,7 @@ import numpy as np
 from agent.custom.utils.CharacterProfiles import CHARACTER_PROFILES
 from agent.custom.utils.ElysianPolicy import (
     RunState, choice_rows, choose_gate, gate_order, read_floor, read_score, score_signet,
-    read_shop_coins, shop_rows, signet_disabled, signet_detail_open,
+    read_shop_coins, shop_rows, sold_in_shop, signet_disabled, signet_detail_open,
     normalize_signet_priority, signet_family, signet_key, signet_reason,
 )
 from agent.custom.utils.ElysianVision import _components, dormant_anchors, red_portals
@@ -17,6 +17,13 @@ def ocr(text, y, x=580):
 
 
 class SignetTests(unittest.TestCase):
+    def test_bianli_signet_trigger_matches_keyboard_rotation(self):
+        state = RunState(role="时序之律者", variant="elysian_bianli")
+        effect = "释放必杀技后提高全伤害"
+        self.assertLess(score_signet(effect, state), 0)
+        state.keyboard_ultimate = True
+        self.assertGreater(score_signet(effect, state), 0)
+
     def test_damage_numbers_and_battle_hud_never_close_as_signet_details(self):
         close = ocr("X", 40, 1200)
         body = ocr("伤害提升", 316, 269)
@@ -53,6 +60,12 @@ class SignetTests(unittest.TestCase):
         self.assertGreater(scores[2], scores[0])
         self.assertGreater(score_signet("华裳", state), max(scores))
 
+    def test_core_title_ignores_marker_next_to_type_label(self):
+        markers = [ocr("米", 353, 1113), ocr("核心", 352, 1186)]
+        rows = choice_rows([ocr("幕间剧「颠末的螺旋」", 350, 638), *markers])
+        self.assertEqual([r["text"] for r in rows], ["幕间剧「颠末的螺旋」"])
+        self.assertEqual(choice_rows(markers), [])
+
     def test_title_anchors_and_hints(self):
         rows = choice_rows([
             ocr("「初念」的祝福+", 626), ocr("专属", 630, 1180),
@@ -74,6 +87,12 @@ class SignetTests(unittest.TestCase):
         self.assertEqual(state.families, {"空梦": 1})
         self.assertLess(score_signet(core, state), 0)
         self.assertGreaterEqual(gate_order(state).index("空梦"), 6)
+
+    def test_dragon_ocr_signet_alias_matches_recommended_blessing(self):
+        state = RunState(role="逆命魔龙·降临！", variant="elysian_coraliedragon")
+        self.assertEqual(score_signet("「煥世」的祝福+", state), 1800)
+        state.record("「煥世」的祝福+", "真我")
+        self.assertTrue(state.has("焕世"))
 
     def test_elysia_ocr_signet_aliases(self):
         state = RunState(role="真我·人之律者", variant="elysian_cjcn")
@@ -251,6 +270,37 @@ class SignetPriorityTests(unittest.TestCase):
 
 
 class ShopTests(unittest.TestCase):
+    def test_four_line_shop_sale_matches_only_its_own_title(self):
+        # 第 9 层实测，上一件也已售罄。「爪」购买后标价消失，第四行下方出现售罄。
+        title = "亵渎不归之『爪』"
+        items = [
+            ocr("其六，不可沉沦+1", 113, 370), ocr("普通", 120, 1192), ocr("229", 182, 1173),
+            ocr("第五幕「蛛丝」", 255, 373), ocr("普通", 260, 1192), ocr("已售罄", 354, 377),
+            ocr("亵渎不归之「爪」", 423, 373), ocr("普通", 428, 1192),
+            ocr("普通攻击，分支攻击，蓄力攻击命中敌人时", 460, 370),
+            ocr("层撕裂状态对目标每秒造成25%攻击力自适应伤害", 487, 372),
+            ocr("限为70层，具有1秒的触发间隔", 514, 373),
+            ocr("的敌人造成的物理和元素伤害提高30%", 541, 372),
+        ]
+        price = ocr("229", 533, 1173)
+        self.assertFalse(sold_in_shop(items + [price], title))
+        sold = items + [ocr("已售罄", 574, 377)]
+        self.assertTrue(sold_in_shop(sold[::-1], title))
+        self.assertTrue(sold_in_shop(sold, "第五幕「蛛丝」"))
+        self.assertFalse(sold_in_shop(sold, "其六，不可沉沦+1"))
+        self.assertFalse(sold_in_shop(sold + [price], title))
+        self.assertFalse(sold_in_shop(sold + [ocr(title, 100, 373)], title))
+
+    def test_shop_sale_never_crosses_a_row_or_bridges_missing_lines(self):
+        title = "孤星"
+        row = [ocr(title, 150, 373), ocr("普通", 155, 1192)]
+        lines = [ocr("说明", y, 372) for y in (190, 216, 242, 269)]
+        mark = ocr("已售罄", 301, 377)
+        self.assertFalse(sold_in_shop(row + lines + [ocr("增幅", 247, 1192), mark], title))
+        self.assertFalse(sold_in_shop(row + [lines[0], ocr("浪潮", 245, 373), mark], title))
+        self.assertFalse(sold_in_shop(row[:1] + lines + [mark], title))
+        self.assertFalse(sold_in_shop(row + [ocr("核心", 218, 1192), ocr("已售罄", 265, 377)], title))
+
     def test_balance_uses_only_top_right_corner(self):
         other = [ocr("18000", 60, 15), ocr("300", 220, 1150), ocr("1/3", 10, 1120)]
         for text, expected in (("0", 0), ("1187", 1187), ("银币：1，187", 1187)):

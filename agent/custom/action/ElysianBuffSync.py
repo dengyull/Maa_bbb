@@ -2,6 +2,7 @@
 import json
 import threading
 
+import numpy as np
 from maa.custom_action import CustomAction
 
 from ..utils.Logger import Logger
@@ -98,6 +99,10 @@ class ElysianBuffSync(CustomAction):
                 return
             if attempt == 12:
                 break
+            if attempt == 0:
+                # 从关卡说明页开始时先拖动列表中央，避开两侧按钮和底栏。
+                self.scroll_list(600, 403, 163)
+                continue
             # 关卡文字、首领预览和增益是不同的输入区域，一处无效时换区域。
             # MuMu实际验证需要拖动后停留，原版200ms直接松开的输入会被吞掉。
             x, y = ((60, 350), (750, 300), (1000, 260), (1220, 350))[attempt % 4]
@@ -187,9 +192,7 @@ class ElysianBuffSync(CustomAction):
             raise RuntimeError(f"无法可靠定位战前增益第 {index + 1} 条，负荷顺序为 {rows}")
         return ys[index]
 
-    def row_state(self, index):
-        frame = self.capture()
-        y = self.row_y(index, frame)
+    def checked(self, frame, y):
         # 模板本身高31像素，原30像素ROI装不下它，会将已勾选恒判为未选。
         checkbox = [1155, y - 30, 65, 60]
         scratch = "乐土战前-勾选检测"
@@ -198,8 +201,33 @@ class ElysianBuffSync(CustomAction):
                 "roi": checkbox, "template": ["周常/往世乐土/增益选择/已选中.png"]
             }
         }}}
-        selected = bool(self.hit(scratch, frame, override))
-        return selected, (1186, y)
+        return bool(self.hit(scratch, frame, override))
+
+    def bottom_positions(self, frame):
+        """底部通常只露出第 2～7 条。必须读全两条 15，允许中间有负荷漏读。"""
+        if not self.hit("往世乐土-增益选择-已滑动至最下方", frame):
+            raise RuntimeError("核对增益时列表未到底部")
+        rows = self.cost_rows(frame)
+        if len(rows) < 4 or not rows_match(rows[-2:], (15, 15)) or not 470 <= rows[-1][1] <= 500:
+            raise RuntimeError(f"未确认底部两条 15 负荷增益：{rows}")
+        ys = [rows[-1][1] - i * FALLBACK_STEP for i in reversed(range(len(BUFF_ROWS)))]
+        for cost, y in rows:
+            if not any(abs(y - pos) <= 8 and cost == expected for pos, expected in zip(ys, BUFF_COSTS)):
+                raise RuntimeError(f"底部增益负荷或行距不符：{rows}")
+        return ys
+
+    def row_state(self, index, last_two=False):
+        frame = self.capture()
+        if last_two and index:
+            y = self.bottom_positions(frame)[index]
+        elif last_two:
+            rows = self.cost_rows(frame)
+            if not rows_match(rows[:3], BUFF_COSTS[:3]):
+                raise RuntimeError("未能复核增益首行的 0、5、5 负荷")
+            y = rows[0][1]
+        else:
+            y = self.row_y(index, frame)
+        return self.checked(frame, y), (1186, y)
 
     def click(self, point, hold=0):
         """点击一个坐标；hold 大于 0 时改用「按下-保持-抬起」。
@@ -224,28 +252,28 @@ class ElysianBuffSync(CustomAction):
             if not controller.post_touch_up().wait().succeeded:
                 raise RuntimeError("战前增益抬起失败")
 
-    def confirm(self, index, desired, settle=.5):
+    def confirm(self, index, desired, settle=.5, last_two=False):
         """点击后隔一会儿再判读一次，避免把「已经生效但截图还是旧帧」误判成没点上而重复点击。
 
         桌面端 PostMessageWithCursorPos 点击偶发丢失，重复点击会把刚勾上的条目又取消掉，
         所以这里多等一帧再确认，减少无意义的第二次点击。
         """
         self.wait(settle)
-        if self.row_state(index)[0] == desired:
+        if self.row_state(index, last_two)[0] == desired:
             return True
         self.wait(.35)
-        return self.row_state(index)[0] == desired
+        return self.row_state(index, last_two)[0] == desired
 
-    def set_row(self, index, desired):
+    def set_row(self, index, desired, last_two=False):
         """把第 index 条对齐到 desired；点击丢失或负荷超限时放弃该条并返回 False，不中断整个任务。"""
         for attempt in range(4):
-            selected, point = self.row_state(index)
+            selected, point = self.row_state(index, last_two)
             if selected == desired:
                 return True
             self.logger.info(f"战前增益第 {index + 1} 条：" + ("补选" if desired else "取消旧选择"))
             # 第一次走普通点击；被吞掉时改成稍长的按下再抬起，命中率更高。
             self.click(point, hold=0 if attempt == 0 else .12)
-            if self.confirm(index, desired):
+            if self.confirm(index, desired, last_two=last_two):
                 return True
             if self.hit("往世乐土-增益选择-增益负荷", self.capture()):
                 # 游戏已弹出负荷上限提示：这次选择不会被接受，提示浮层还会挡住后面的点击。
@@ -276,19 +304,37 @@ class ElysianBuffSync(CustomAction):
         self.logger.ui(message + "（可在任务设置里关掉部分增益）", "yellow")
         return kept
 
-    def sync_last_two(self):
-        """增益说明随天气轮换。按列表顺序清掉旧勾选，再由底部向上定位最后两行。"""
-        for upper, indexes in ((True, range(3)), (False, range(3, len(BUFF_ROWS)))):
-            self.edge(upper)
-            for index in indexes:
-                if not self.set_row(index, LAST_TWO_TARGETS[index]):
-                    raise RuntimeError(f"未确认战前增益第 {index + 1} 条，已停止出击")
+    def first_box_empty(self, frame, ys):
+        # 第 1 条的下半框露在裁剪线下方，只有与同屏已清空的第 2 条吻合时才免回滑。
+        if getattr(frame, "shape", ()) != (720, 1280, 3) or abs(ys[0] - 120) > 2:
+            return False
+        partial = frame[126:146, 1160:1214].astype(np.int16)
+        reference = frame[126 + FALLBACK_STEP:146 + FALLBACK_STEP, 1160:1214]
+        return (20 <= np.ptp(reference) < 100 and np.abs(partial - reference).max() <= 30
+                and not self.checked(frame, ys[1]))
 
-        # 游戏切换互斥增益时可能撤销先前的勾选。按最终画面复核，不用提示文字推断。
-        actual = []
-        for upper, indexes in ((True, range(3)), (False, range(3, len(BUFF_ROWS)))):
-            self.edge(upper)
-            actual.extend(self.row_state(index)[0] for index in indexes)
+    def sync_last_two(self):
+        """先到底。第 2～7 条可直接在底部操作，首行有旧勾或看不清才回滑。"""
+        def apply(index):
+            if not self.set_row(index, LAST_TWO_TARGETS[index], last_two=True):
+                raise RuntimeError(f"未确认战前增益第 {index + 1} 条，已停止出击")
+
+        self.edge(False)
+        for index in range(1, 5):
+            apply(index)
+        frame = self.capture()
+        if not self.first_box_empty(frame, self.bottom_positions(frame)):
+            self.scroll_list(600, 350, 410)
+            if not rows_match(self.cost_rows(self.capture())[:3], BUFF_COSTS[:3]):
+                self.edge(True)
+            apply(0)
+            self.edge(False)
+        apply(5)
+        apply(6)
+        # 同一张底部截图再次核对，防止互斥效果或延迟刷新撤掉勾选。
+        frame = self.capture()
+        ys = self.bottom_positions(frame)
+        actual = [False] + [self.checked(frame, y) for y in ys[1:]]
         if tuple(actual) != LAST_TWO_TARGETS:
             raise RuntimeError("战前增益与仅最后两条不符，已停止出击")
         return actual

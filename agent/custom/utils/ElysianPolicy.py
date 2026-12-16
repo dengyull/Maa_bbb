@@ -63,6 +63,7 @@ class RunState:
     shop_visits: list[int] = field(default_factory=list)
     signet_priority: list = field(default_factory=list)
     signet_families: dict[str, str] = field(default_factory=dict)
+    keyboard_ultimate: bool = False
 
     def __post_init__(self):
         self.signet_priority = normalize_signet_priority(self.signet_priority)
@@ -82,13 +83,15 @@ class RunState:
 def normalize(text):
     text = text.replace("＋", "+").replace("／", "/")
     text = re.sub(r"\s+", "", text)
-    text = re.sub(r"[麈塵麋]灭|鏖天", "鏖灭", text).replace("黃金", "黄金")
+    text = re.sub(r"[麈塵麋]灭|鏖天", "鏖灭", text).replace("黃金", "黄金").replace("煥世", "焕世")
     # 「唯神·唯我·唯一」末尾的一常被识别为破折号，不能直接丢掉。
     return re.sub(r"唯—(?=\+\d|$)", "唯一", text)
 
 
 def compare_key(text):
     """比较用的归一化：OCR 会把逗号/间隔号/空格读成不同形状，比对时不依赖这些符号。"""
+    # 同一件「毁谤硫磺之息」在多帧中可能交替读作「毀」和「毁」。
+    text = text.replace("毀", "毁")
     return re.sub(r"[\s,，、·•・.。:：;；!！?？\-—_/／|｜()（）\[\]【】「」『』“”\"'‘’♪♫♥♡★☆×]", "",
                   normalize(text)).lower()
 
@@ -221,6 +224,8 @@ def _evaluate_signet(text, state, detail, family):
     actions.update(action[5:] for action in tuple(actions) if action.startswith("hold_"))
     if profile.get("hold_attack"):
         actions.add("attack")
+    if state.keyboard_ultimate and profile.get("desktop_ultimate"):
+        actions.add("ultimate")
     # 只认开头明确要求主动施放的条件。减少必杀技冷却、普攻或武器技均可触发等另算。
     trigger = re.match(r"(?:角色|女武神|自身)?(?:使用|释放|开启|发动)"
                        r"(武器(?:主动)?技(?:能)?|必杀技)(?:之后|后|时)(?!或)", text)
@@ -376,7 +381,8 @@ def choice_rows(items):
     # 不用远处的描述补齐 OCR 漏掉的标题。
     for label in labels:
         anchor = label["box"][1]
-        nearby = [i for i in candidates if abs(i["box"][1] - anchor) <= 20
+        # 右侧推荐图标偶尔被读成单字，纵向比标题更靠近类型标签。
+        nearby = [i for i in candidates if i["box"][0] < 1000 and abs(i["box"][1] - anchor) <= 20
                   and len(normalize(i["text"])) <= 20]
         if nearby and not any(abs(i["box"][1] - anchor) <= 20 for i in titles):
             titles.append(min(nearby, key=lambda i: abs(i["box"][1] - anchor)))
@@ -501,13 +507,42 @@ def shop_page(items):
     return action or (read_shop_coins(items) is not None and bool(shop_rows(items)))
 
 
-def sold_in_shop(items, title):
+def sold_in_shop(items, title, *, clipped=False):
     """同价商品很多，只有目标标题下方的售罄标记能确认具体买到了哪一件。"""
     positions = [i["box"][1] for i in items if 350 <= i["box"][0] < 1100
                  and 75 <= i["box"][1] < 630 and signet_key(i["text"]) == signet_key(title)]
-    return len(positions) == 1 and any(
-        350 <= i["box"][0] < 530 and 35 <= i["box"][1] - positions[0] <= 120
-        and re.fullmatch(r"已售[罄空完尽出]?|售罄", normalize(i["text"])) for i in items)
+    if len(positions) != 1:
+        return False
+    top = positions[0]
+    anchors = [i["box"][1] for i in items if 1100 <= i["box"][0] < 1280
+               and normalize(i["text"]) in ("普通", "增幅", "核心")]
+    bottom = min([630] + [y - 15 for y in anchors if y > top + 15])
+    left = [(i["box"][1], normalize(i["text"])) for i in items
+            if 350 <= i["box"][0] < 530 and top < i["box"][1] < bottom]
+    marks = [y for y, text in left if 35 <= y - top <= 165
+             and re.fullmatch(r"已售[罄空完尽出]?|售罄", text)]
+    if clipped:
+        # 固定底栏切掉末行红字。仅接受末件四行说明下方已核对过字形的残缺标记。
+        if marks or bottom != 630 or not 450 <= top <= 470:
+            return False
+        mark = 615
+    elif len(marks) == 1:
+        mark = marks[0]
+    else:
+        return False
+    if mark - top <= 120:
+        return True
+    # 四行说明的「爪」售罄标记距标题 151px。长行必须有同排等级和连续正文，
+    # 避免下一件等级漏读时把它的售罄标记算给仍有标价的本件。
+    if not any(abs(y - top) <= 15 for y in anchors) or any(
+            1100 <= i["box"][0] < 1220 and top < i["box"][1] <= mark
+            and _coin_amount(i["text"]) is not None for i in items):
+        return False
+    lines = sorted(y for y, text in left if top + 20 < y < mark and text)
+    if clipped and len(lines) != 4:
+        return False
+    return (len(lines) >= 3 and 30 <= lines[0] - top <= 48
+            and all(18 <= b - a <= 40 for a, b in zip(lines, lines[1:] + [mark])))
 
 
 def shop_rows(items):
