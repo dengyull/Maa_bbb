@@ -2,6 +2,37 @@
     "启动并进入游戏": {
         "action": "DoNothing"
     },
+    "点击任意位置进入游戏": {
+        "recognition": "OCR",
+        "roi": [430, 480, 420, 120],
+        "threshold": 0.75,
+        "expected": [
+            "^(?:[点點][击擊]|[轻輕][触觸])?任意(?:[处處]|位置|[区區]域)?[进進]入[游遊][戏戲]$"
+        ],
+        // Wine 下短点击可能落在两帧之间。等待转场后由 JumpBack 重新识别，不连点。
+        "action": "LongPress",
+        "duration": 120,
+        "target": [640, 360],
+        "pre_delay": 0,
+        "post_delay": 1800
+    },
+    "成功进入游戏主菜单": {
+        // 仅复用普通、绿幕两种舰桥图标识别，不执行引用节点的动作，保留原有 Notice。
+        "recognition": {
+            "type": "Or",
+            "param": {
+                "any_of": ["返回主页后强制结束任务", "桌面端-舰桥出击与家园"]
+            }
+        }
+    },
+    "桌面端-舰桥出击与家园": {
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": ["点击主菜单处的出击", "点击进入家园"]
+            }
+        }
+    },
     "模拟器包名游戏启动": { //在win32时改为输入ESC
         "enabled": false,
         "action": "ClickKey",
@@ -11,11 +42,14 @@
         "enabled": true
     },
     "关闭游戏": {
-        "action": "DoNothing",
-        "next": [
-            "舰长~真的要退出游戏吗-是",
-            "[JumpBack]输入键码-ESC"
-        ]
+        "action": {"type": "Custom", "param": {"custom_action": "DesktopExit"}},
+        "next": [],
+        "focus": {"Node.Action.Failed": "未确认游戏已关闭，请检查游戏窗口和退出确认框"}
+    },
+    "桌面退出-询问和按钮": {
+        "recognition": "OCR",
+        "roi": [260, 175, 760, 395],
+        "expected": [".+"]
     },
     "离开火星": {
         "roi": [
