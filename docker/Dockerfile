@@ -87,8 +87,12 @@ FROM debian:12 AS builder
 ARG TARGETARCH
 ARG MFW_VERSION=v4.8.23
 
+# 只装打包必需的工具，不装 MaaFw：tools/install.py 的 resource.hash 步骤缺 maa 时会自动跳过
+# （见该文件里的 try/except）。maa 的 wheel 自带 native 库，在极简 builder 里 dlopen 还要
+# libatomic1/libstdc++6/libgomp1，为一个可选字段不值得把 C++ 运行时拉进构建阶段
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends \
+        libatomic1 \
         python3 \
         python3-pip \
     && rm -rf /var/lib/apt/lists/* \
@@ -128,6 +132,7 @@ RUN if [ ! -d /var/log ]; then rm -f /var/log; fi \
         libegl1 \
         libgl1 \
         libglib2.0-0 \
+        libatomic1 \
         libgomp1 \
         libgssapi-krb5-2 \
         libice6 \

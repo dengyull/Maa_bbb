@@ -18,7 +18,6 @@
     "mirrorchyan_multiplatform": true,
     "welcome": "欢迎舰长使用识宝小助手Oᴗoಣ",
     "controller": [
-        //我是分割线a
         {
             "name": "桌面端",
             "type": "Win32",
@@ -32,12 +31,10 @@
                 "keyboard": "Seize"
             }
         },
-        //我是分割线,改完记得添加该加的逗号，该删的也要删哦，详见视频
         {
             "name": "安卓端",
             "type": "Adb"
         }
-        //我是分割线
     ],
     "resource": [
         {
@@ -61,6 +58,31 @@
                 "./resource/base",
                 "./resource/resource_win32",
                 "./resource/resource_win32_jp"
+            ]
+        },
+        {
+            "name": "键鼠操作（繁中）",
+            "description": "繁中客户端专用：键鼠操作方式，叠加 resource_tw 繁中兼容覆盖包",
+            "controller": [
+                "桌面端"
+            ],
+            "path": [
+                "./resource/base",
+                "./resource/resource_win32",
+                "./resource/resource_tw"
+            ]
+        },
+        {
+            "name": "纯键盘操作（繁中）",
+            "description": "繁中客户端专用：键盘操作方式，叠加 resource_tw 繁中兼容覆盖包",
+            "controller": [
+                "桌面端"
+            ],
+            "path": [
+                "./resource/base",
+                "./resource/resource_win32",
+                "./resource/resource_win32_jp",
+                "./resource/resource_tw"
             ]
         },
         {
@@ -183,6 +205,7 @@
         // "tasks/活动/进行中/繁星旅航.json",
         // "tasks/活动/进行中/论文危机.json",
         // "tasks/活动/进行中/天命特别教室.json",
+        // "tasks/活动/进行中/回忆玩具小屋.json",
         //日常
         "tasks/日常/材料远征.json",
         //日常-家园
@@ -197,6 +220,8 @@
         //日常-奖励领取
         "tasks/日常/奖励领取/日常活跃.json",
         "tasks/日常/奖励领取/日常活跃专领.json",
+        // "tasks/日常/奖励领取/活动奖励专领.json",
+        // "tasks/日常/奖励领取/活动奖励专领_晚秋拾光.json",
         "tasks/日常/奖励领取/通行证.json",
         "tasks/日常/奖励领取/邮箱.json",
         //日常-商店
@@ -215,6 +240,7 @@
         "tasks/周常/往世乐土.json",
         //周期性
         "tasks/周期性/超弦空间.json",
+        "tasks/周期性/超弦空间new.json",
         "tasks/周期性/冒险委托.json"
     ],
     "task": [],
@@ -229,6 +255,10 @@
                     "enabled": true
                 },
                 {
+                    "name": "家园资源领取",
+                    "enabled": true
+                },
+                {
                     "name": "日常奖励领取-第一次",
                     "enabled": true
                 },
@@ -238,10 +268,6 @@
                 },
                 {
                     "name": "家园远征派遣",
-                    "enabled": true
-                },
-                {
-                    "name": "家园资源领取",
                     "enabled": true
                 },
                 {
@@ -364,7 +390,7 @@
                 },
                 {
                     "name": "超弦空间(深渊)",
-                    "enabled": true
+                    "enabled": false
                 },
                 {
                     "name": "乐土每周商店购买",

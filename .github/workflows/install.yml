@@ -13,15 +13,25 @@ on:
       - "**"
     paths:
       - ".github/workflows/install.yml"
+      - ".github/android/**"
+      - "tools/ci/**"
       - "assets/**"
+      - "agent/**"
       - "**.py"
+      - "requirements.txt"
+      - "logo.png"
   pull_request:
     branches:
       - "**"
     paths:
       - ".github/workflows/install.yml"
+      - ".github/android/**"
+      - "tools/ci/**"
       - "assets/**"
+      - "agent/**"
       - "**.py"
+      - "requirements.txt"
+      - "logo.png"
   workflow_dispatch:
 
 jobs:
@@ -31,6 +41,28 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+
+      # 发版版本线护栏：暂时只允许发布 v1.* 版本，防止手滑打成 v3.x（历史上误发过 v3.13.7 / v3.13.14）。
+      # 这一步失败会让 meta 失败，后面的 install / android / changelog / release 全部跳过，不会产出 Release。
+      # 以后要放开（比如真的升到 v3），把 ALLOWED_MAJOR 改成对应主版本号，或删掉这一步。
+      - name: Enforce allowed release major
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        env:
+          ALLOWED_MAJOR: "1"
+        run: |
+          set -euo pipefail
+          ref="${GITHUB_REF_NAME}"
+          bare="${ref#v}"
+          major="${bare%%.*}"
+          echo "tag=$ref  major=v$major  allowed=v$ALLOWED_MAJOR"
+          if [[ "$major" != "$ALLOWED_MAJOR" ]]; then
+            echo "❌ 当前仓库只允许发布 v$ALLOWED_MAJOR.* 版本，本次打的是 $ref" >&2
+            echo "   误发的 tag 需要先删掉（会真正删除远端 tag）：" >&2
+            echo "   git push --delete origin $ref && git tag -d $ref" >&2
+            exit 1
+          fi
+          echo "✅ 版本线校验通过：$ref"
 
       - id: set_tag
         run: |
@@ -233,7 +265,11 @@ jobs:
 
       - name: Install
         shell: bash
+        env:
+          # Windows runner 的 Python 默认用 cp1252 输出，打印中文会 UnicodeEncodeError
+          PYTHONIOENCODING: utf-8
         run: |
+          python -m pip install -r requirements.txt
           python -m pip install json-with-comments
           python ./tools/install.py ${{ needs.meta.outputs.tag }} ${{ matrix.os }} ${{ matrix.arch }}
 
@@ -245,31 +281,35 @@ jobs:
             echo "MFWCFA directory not found, skipping copy."
           fi
 
+          # 把 MFW 主程序改成纯 ASCII 名（win: mab.exe / linux: mab）并同步 file_list.txt。
+          # 不用中文：中文文件名在非中文 locale 的 Windows（cp1252 等代码页）与 Linux 上都会出问题。
+          # MFW 主程序用 sys.executable 定位自身、更新器支持 --startup-executable-name（更新后恢复原名）。
+          python ./tools/rename_main_executable.py ${{ matrix.os }}
+
       - name: Modify Windows exe icons
         if: matrix.os == 'win' && matrix.arch == 'x86_64'
-        shell: bash
+        shell: pwsh
         run: |
-          set -euo pipefail
-          if [ ! -f "./logo.ico" ]; then
-            echo "❌ ERROR: ./logo.ico missing (run Convert PNG to ICO first)"
+          # 用 pwsh 而不是 bash：PowerShell 字符串是 UTF-16，处理中文文件名不经过代码页转换
+          $ErrorActionPreference = "Stop"
+          if (-not (Test-Path -LiteralPath "./logo.ico")) {
+            Write-Host "ERROR: ./logo.ico missing (run Convert PNG to ICO first)"
             exit 1
-          fi
-          if [ ! -d "install" ]; then
-            echo "❌ ERROR: install/ missing after Install step"
+          }
+          if (-not (Test-Path -LiteralPath "./install")) {
+            Write-Host "ERROR: install/ missing after Install step"
             exit 1
-          fi
-          curl -fsSL https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe -o rcedit.exe
-          ICO_W="$(cygpath -w "$(pwd)/logo.ico")"
-          n=0
-          while IFS= read -r -d '' exe; do
-            _abs="$(cd "$(dirname "$exe")" && pwd)/$(basename "$exe")"
-            ./rcedit.exe "$(cygpath -w "$_abs")" --set-icon "$ICO_W"
-            echo "MFW.exe icon updated: $exe"
-            n=$((n + 1))
-          done < <(find install -type f \( -iname 'MFW.exe' \) -print0 2>/dev/null)
-          if [ "$n" -eq 0 ]; then
-            echo "⚠️ No MFW.exe under install/; icon step had nothing to patch."
-          fi
+          }
+          # 主程序已在 Install 步骤被 tools/rename_main_executable.py 重命名为 mab.exe
+          $mainExe = Join-Path (Get-Location).Path "install/mab.exe"
+          if (-not (Test-Path -LiteralPath $mainExe)) {
+            Write-Host "ERROR: $mainExe missing (did tools/rename_main_executable.py run?)"
+            exit 1
+          }
+          Invoke-WebRequest -Uri "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe" -OutFile "rcedit.exe"
+          $iconPath = (Resolve-Path -LiteralPath "./logo.ico").Path
+          & "./rcedit.exe" $mainExe --set-icon $iconPath
+          Write-Host "Main exe icon updated: $mainExe"
 
 #      - uses: actions/download-artifact@v8
 #        with:
@@ -280,6 +320,209 @@ jobs:
         with:
           name: Maa_bbb-${{ matrix.os }}-${{ matrix.arch }}
           path: "install"
+
+  android:
+    needs: [meta]
+    runs-on: ubuntu-latest
+    name: Build Android APK
+    outputs:
+      variant: ${{ steps.signing.outputs.variant }}
+    env:
+      MAAFWAPP_REF: f20ff4ba0b53e83132da1015c7635ef16e8b5736
+      MAAFRAMEWORK_TAG: v5.12.3
+      PI_PROFILE: ${{ github.workspace }}/.github/android/pi-profile.yaml
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+    steps:
+      - name: Checkout Maa_bbb
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          submodules: true
+
+      - name: Checkout MaaFwApp
+        uses: actions/checkout@v6
+        with:
+          repository: Aliothmoon/MaaFwApp
+          ref: ${{ env.MAAFWAPP_REF }}
+          path: build-android/MaaFwApp
+          fetch-depth: 1
+
+      - name: Use Maa_bbb version for the APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          # MaaFwApp 会从当前 Git 仓库生成 versionCode/versionName。移除嵌套 checkout
+          # 的 Git 元数据后，它会向上使用 Maa_bbb 的提交数与标签。
+          rm -rf build-android/MaaFwApp/.git
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Configure Maa_bbb Android package name
+        shell: bash
+        run: python .github/android/patch_maafwapp.py build-android/MaaFwApp
+
+      - name: Prepare Project Interface assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install -r requirements.txt
+          python -m pip install json-with-comments
+          python ./tools/configure.py
+
+          pi_root="$GITHUB_WORKSPACE/build-android/pi-assets"
+          rm -rf "$pi_root"
+          mkdir -p "$pi_root"
+          cp "$GITHUB_WORKSPACE/assets/interface.json" "$pi_root/interface.json"
+          cp -a "$GITHUB_WORKSPACE/assets/resource" "$pi_root/resource"
+          cp -a "$GITHUB_WORKSPACE/assets/tasks" "$pi_root/tasks"
+          cp -a "$GITHUB_WORKSPACE/agent" "$pi_root/agent"
+          cp "$GITHUB_WORKSPACE/logo.png" "$pi_root/logo.png"
+          cp "$GITHUB_WORKSPACE/LICENSE" "$pi_root/LICENSE"
+
+          python - <<'PY'
+          from pathlib import Path
+          import jsonc
+          import os
+
+          pi_root = Path(os.environ["GITHUB_WORKSPACE"]) / "build-android" / "pi-assets"
+          interface_path = pi_root / "interface.json"
+          with open(interface_path, encoding="utf-8") as handle:
+              interface = jsonc.load(handle)
+          tag = """${{ needs.meta.outputs.tag }}"""
+          interface["version"] = tag
+          interface["title"] = f"识宝小助手 Oᴗoಣ | 版本号:{tag} | 自动乐土激情开发中"
+          # APK 上传到 MirrorChyan 的 Maa_bbb_exec；而 app 的更新检查读的是 PI 里的 rid，
+          # 不改的话它会去查桌面那个 Maa_bbb，拿不到 android 资源（只影响 Android 包，桌面端 interface.json 不动）
+          interface["mirrorchyan_rid"] = "Maa_bbb_exec"
+          with open(interface_path, "w", encoding="utf-8") as handle:
+              jsonc.dump(interface, handle, ensure_ascii=False, indent=4)
+              handle.write("\n")
+          PY
+
+          python ./tools/ci/gen_resource_hash.py "$pi_root/interface.json" --root "$pi_root"
+
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Cache Android runtimes
+        uses: actions/cache@v5
+        with:
+          path: |
+            build-android/MaaFwApp/.maa-cache
+            build-android/MaaFwApp/.maafw
+          key: android-runtime-${{ runner.os }}-${{ env.MAAFRAMEWORK_TAG }}-${{ env.MAAFWAPP_REF }}
+
+      - name: Prepare MaaFramework and Python agent
+        working-directory: build-android/MaaFwApp
+        shell: bash
+        env:
+          # 匿名调用 GitHub API 只有 60 次/小时且按 runner 共享出口 IP 计算，会随机 403
+          # （2026-10-14 run 38595091841 就是这样挂的）；带 token 后为 5000 次/小时并按 token 计
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python scripts/setup_maa_framework.py --tag "$MAAFRAMEWORK_TAG"
+          # Pillow 的 Android wheel 只在 Chaquopy 自己的索引里，PyPI 上没有（--extra-index-url）；
+          # json-with-comments 在核心的 CPython 3.13 下没有任何可用版本（它的最新版要求 <3.13），
+          # 而 Android 包已把唯一用到它的 agent/deploy 排除掉（见 .github/android/pi-profile.yaml），
+          # 所以这里直接跳过它。numpy 由核心自带，脚本会自动丢弃。
+          python scripts/build_agent_bundle.py \
+            --out "$GITHUB_WORKSPACE/build-android/agent-dist" \
+            --abi arm64-v8a \
+            --abi x86_64 \
+            --requirements "$GITHUB_WORKSPACE/requirements.txt" \
+            --exclude json-with-comments \
+            --exclude pillow \
+            --require pillow==11.0.0 \
+            --extra-index-url https://chaquo.com/pypi-13.1/
+
+      - name: Configure Android signing
+        id: signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          values=(
+            "$ANDROID_KEYSTORE_BASE64"
+            "$ANDROID_KEYSTORE_PASSWORD"
+            "$ANDROID_KEY_ALIAS"
+            "$ANDROID_KEY_PASSWORD"
+          )
+          configured=0
+          for value in "${values[@]}"; do
+            [[ -n "$value" ]] && configured=$((configured + 1))
+          done
+
+          if [[ "$configured" -eq 0 ]]; then
+            echo "No release keystore configured; building a debug-signed APK."
+            echo "gradle_task=assembleDebug" >> "$GITHUB_OUTPUT"
+            echo "variant=debug" >> "$GITHUB_OUTPUT"
+            echo "suffix=-debug" >> "$GITHUB_OUTPUT"
+          elif [[ "$configured" -ne 4 ]]; then
+            echo "Android signing secrets are only partially configured." >&2
+            echo "Set ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD together." >&2
+            exit 1
+          else
+            keystore="$RUNNER_TEMP/android-release.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+            test -s "$keystore"
+
+            # 解码后立刻验一次：keystore 读不出来时，失败会晚到 :app:packageRelease 才爆，
+            # 那里只抛 KeytoolException + EOFException，分不清是 base64 截断、二次编码还是密码/别名不对
+            # secret 的值读不回来，所以只打长度：长度对不上就说明填错/截断了
+            echo "keystore: $(stat -c%s "$keystore") bytes | base64: ${#ANDROID_KEYSTORE_BASE64} chars | sha256: $(sha256sum "$keystore" | cut -d' ' -f1)"
+            echo "store password: ${#ANDROID_KEYSTORE_PASSWORD} chars | key password: ${#ANDROID_KEY_PASSWORD} chars | same: $([[ "$ANDROID_KEY_PASSWORD" == "$ANDROID_KEYSTORE_PASSWORD" ]] && echo yes || echo no)"
+
+            if ! keytool -list -keystore "$keystore" -storepass "$ANDROID_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+              echo "❌ 密钥库打不开：ANDROID_KEYSTORE_PASSWORD 与 keystore 不匹配（长度见上一行）" >&2
+              exit 1
+            fi
+
+            aliases="$(keytool -list -keystore "$keystore" -storepass "$ANDROID_KEYSTORE_PASSWORD" 2>/dev/null | awk -F',' '/PrivateKeyEntry/ {print $1}' | tr '\n' ' ')"
+            if ! keytool -list -keystore "$keystore" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null 2>&1; then
+              echo "❌ 密钥库能打开，但没有 ANDROID_KEY_ALIAS 指定的那个别名；keystore 里实际是：${aliases:-<无>}" >&2
+              exit 1
+            fi
+            echo "keystore aliases: ${aliases:-<无>}"
+
+            echo "KEYSTORE_PATH=$keystore" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "gradle_task=assembleRelease" >> "$GITHUB_OUTPUT"
+            echo "variant=release" >> "$GITHUB_OUTPUT"
+            echo "suffix=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build APK
+        working-directory: build-android/MaaFwApp
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew ":app:${{ steps.signing.outputs.gradle_task }}" --stacktrace
+
+          variant="${{ steps.signing.outputs.variant }}"
+          apk="$(find "app/build/outputs/apk/$variant" -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -n "$apk"
+          mkdir -p "$GITHUB_WORKSPACE/android-dist"
+          cp "$apk" "$GITHUB_WORKSPACE/android-dist/Maa_bbb-android-${{ needs.meta.outputs.tag }}${{ steps.signing.outputs.suffix }}.apk"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Maa_bbb-android
+          path: android-dist/*.apk
+          if-no-files-found: error
 
   changelog:
     name: Generate changelog
@@ -308,6 +551,7 @@ jobs:
     needs:
       - meta
       - install
+      - android
       - changelog
 #      - download-python-embed
     runs-on: ubuntu-latest
@@ -318,18 +562,38 @@ jobs:
           path: assets
 
       - run: |
+          set -euo pipefail
           cd assets
+          tag="${{ needs.meta.outputs.tag }}"
           for f in *; do
+            [[ -d "$f" ]] || continue
             if [[ "$f" == *"python-embed"* ]]; then
               echo "Skipping $f (python-embed)."
               continue
             fi
-            (cd $f && zip -r ../$f-${{ needs.meta.outputs.tag }}.zip .)
+            if [[ "$f" == *-android* ]]; then
+              found=0
+              for apk in "$f"/*.apk; do
+                [[ -f "$apk" ]] || continue
+                mv "$apk" .
+                found=1
+              done
+              if [[ "$found" -eq 0 ]]; then
+                echo "missing APK in $f"
+                ls -la "$f"
+                exit 1
+              fi
+            else
+              (cd "$f" && zip -r "../$f-${tag}.zip" .)
+            fi
           done
+          ls -la
 
       - uses: softprops/action-gh-release@v3
         with:
-          files: assets/*
+          files: |
+            assets/*.zip
+            assets/*.apk
           tag_name: ${{ needs.meta.outputs.tag }}
           body: ${{ needs.changelog.outputs.release_body }}
           draft: false
@@ -341,6 +605,40 @@ jobs:
           gh workflow run --repo $GITHUB_REPOSITORY mirrorchyan_release_note
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  android_mirrorchyan:
+    name: Upload Android APK to MirrorChyan
+    if: ${{ needs.meta.outputs.is_release == 'true' && needs.android.outputs.variant == 'release' }}
+    needs: [meta, android, release]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Maa_bbb-android
+          path: android-dist
+
+      - name: Locate Android APK
+        id: apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(find android-dist -type f -name '*.apk' -print -quit)"
+          test -n "$apk"
+          echo "path=$apk" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Android APK
+        uses: MirrorChyan/uploading-action@v1
+        with:
+          filetype: local
+          filename: ${{ steps.apk.outputs.path }}
+          mirrorchyan_rid: Maa_bbb_exec
+          version_name: ${{ needs.meta.outputs.tag }}
+          os: android
+
+          owner: miaojiuqing
+          repo: Maa_bbb
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          upload_token: ${{ secrets.ANDROID_MIRRORCHYANUPLOADTOKEN }}
 
   docker:
     name: Publish Docker image
