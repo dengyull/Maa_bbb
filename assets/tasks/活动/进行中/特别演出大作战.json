@@ -1,0 +1,57 @@
+{
+    "task": [
+        {
+            "name": "特别演出大作战",
+            "controller": ["桌面端"],
+            "default_check": false,
+            "group": ["活动"],
+            "entry": "特别演出-开始任务层",
+            "description": "桌面端可从舰桥或活动页启动「每日胜场」，参与夺幕同台有掉段位分的风险。若已进入对局，可选择「通用接管」，只勾选本任务后启动。",
+            "option": ["特别演出-运行方式"]
+        }
+    ],
+    "option": {
+        "特别演出-运行方式": {
+            "controller": ["桌面端"],
+            "label": "运行方式",
+            "type": "select",
+            "default_case": "每日胜场",
+            "description": "「每日胜场」采用固定前期阵容，以打满每日 6 胜为目标，低胜场结算可能扣除段位分。<br/>「通用接管」仅中途接管当前对局，自动判断流派，不会自动开新局。",
+            "cases": [
+                {
+                    "name": "每日胜场",
+                    "pipeline_override": {
+                        "特别演出-开始任务层": {
+                            "action": {
+                                "type": "Custom",
+                                "param": {
+                                    "custom_action": "SpecialShowDaily",
+                                    "custom_action_param": {"mode": "daily"}
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "通用接管",
+                    "pipeline_override": {
+                        "特别演出-开始任务层": {
+                            "action": {
+                                "type": "Custom",
+                                "param": {
+                                    "custom_action": "SpecialShowDaily",
+                                    "custom_action_param": {"mode": "assist"}
+                                }
+                            },
+                            "focus": {
+                                "Node.Action.Starting": "正在识别「特别演出大作战」当前对局",
+                                "Node.Action.Succeeded": "特别演出大作战当前对局接管结束",
+                                "Node.Action.Failed": "未能完成当前对局接管，请查看运行日志"
+                            }
+                        }
+                    }
+                }
+            ]
+        }
+    }
+}

@@ -1,0 +1,41 @@
+{
+    "特别演出-开始任务层": {
+        "recognition": "DirectHit",
+        "action": {
+            "type": "Custom",
+            "param": {
+                "custom_action": "SpecialShowDaily",
+                "custom_action_param": {}
+            }
+        },
+        "focus": {
+            "Node.Action.Starting": "正在识别舰桥或「特别演出大作战」活动页面",
+            "Node.Action.Succeeded": "特别演出大作战日常已完成",
+            "Node.Action.Failed": "特别演出大作战日常未完成，请查看运行日志"
+        },
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "特别演出-舰桥": {
+        "recognition": {
+            "type": "Or",
+            "param": {
+                "any_of": ["返回主页后强制结束任务", "特别演出-舰桥出击与家园"]
+            }
+        }
+    },
+    "特别演出-舰桥出击与家园": {
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": ["点击主菜单处的出击", "点击进入家园"]
+            }
+        }
+    },
+    "特别演出-OCR": {
+        "recognition": "OCR",
+        "expected": [".+"],
+        "pre_delay": 0,
+        "post_delay": 0
+    }
+}
