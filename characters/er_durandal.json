@@ -1,0 +1,22 @@
+{
+  "character": "天光驰彻",
+  "variant": "elysian_durandal",
+  "profile": {
+    "requires_signet": "凌域",
+    "damage_type": "物理",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "branch", "attack", "hold_weapon"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["凌域", "恒心"],
+      "cores": ["幕间剧「逆转的螺旋」", "黄金的咏叹", "像是繁星，闪耀着的", "空梦·空集·空我·空欢"],
+      "gates": ["真我", "螺旋", "黄金", "繁星", "空梦", "戒律", "天慧", "救世", "浮生", "刹那", "鏖灭", "无限", "旭光"]
+    },
+    "branch_hold_ms": 1450,
+    "hold_weapon_ms": 700,
+    "style": "蓄力流先点武器上滑板，按住普攻直到自动射出，普攻键闪烁时点按追击，最后长按武器下板再循环。",
+    "sources": ["https://www.taptap.cn/moment/619210664346390103", "https://rentry.org/ElysianRealm", "https://news.17173.com/content/12032024/034204187.shtml"]
+  }
+}

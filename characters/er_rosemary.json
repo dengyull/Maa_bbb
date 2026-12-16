@@ -1,0 +1,21 @@
+{
+  "character": "失落迷迭",
+  "variant": "elysian_rosemary",
+  "profile": {
+    "requires_signet": "幻夜",
+    "damage_type": "雷电",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "attack", "attack", "attack", "attack", "branch", "ultimate", "dodge", "attack", "attack", "branch"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["幻夜", "魔女", "摄魂"],
+      "cores": ["黄金的咏叹", "救世者的王剑", "天慧之真言", "像是繁星，闪耀着的"],
+      "gates": ["真我", "黄金", "救世", "天慧", "繁星", "浮生", "刹那", "鏖灭", "无限", "空梦", "旭光", "螺旋", "戒律"]
+    },
+    "style": "用武器技和普攻攒魂灵，魂灵足够后蓄力变身，开必杀再穿插闪避和蓄力释放噬神者。",
+    "sources": ["https://game.xiaomi.com/viewpoint/16515215_1651489611145_13", "https://wiki.biligame.com/bh3/%E5%A4%B1%E8%90%BD%E8%BF%B7%E8%BF%AD"],
+    "note": "按混合流配置，低阶若魂灵回复不足可提前补摄魂。"
+  }
+}

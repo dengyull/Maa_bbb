@@ -1,0 +1,21 @@
+{
+  "character": "次生银翼",
+  "variant": "elysian_silverwing",
+  "profile": {
+    "requires_signet": "灰隼",
+    "damage_type": "冰冻",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["attack", "attack", "attack", "branch", "weapon", "branch", "branch", "attack", "attack"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["灰隼", "幻翎", "苍羽"],
+      "cores": ["浮生茫茫，百态皆苦", "天慧之秘言", "黄金的咏叹", "像是繁星，闪耀着的"],
+      "gates": ["真我", "浮生", "天慧", "黄金", "繁星", "空梦", "救世", "刹那", "鏖灭", "无限", "旭光", "螺旋", "戒律"]
+    },
+    "style": "充能过半后长按普攻展开分裂屏障，让分支穿过屏障命中目标，能量不足时穿插普攻恢复后再连续分支。",
+    "sources": ["https://game.xiaomi.com/viewpoint/16515215_1649759869204_13", "https://www.taptap.cn/moment/224248432322152092", "https://rentry.org/ElysianRealm"],
+    "note": "使用原分支流，未按星环武器重新编排。"
+  }
+}

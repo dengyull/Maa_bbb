@@ -1,0 +1,20 @@
+{
+  "character": "真理之律者",
+  "variant": "elysian_truth",
+  "profile": {
+    "requires_signet": "创构",
+    "damage_type": "冰冻",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "attack", "attack", "branch", "ultimate", "branch", "weapon", "branch", "weapon"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["创构", "延拓"],
+      "cores": ["无限的「X」", "天慧之真言", "像是繁星，闪耀着的", "空梦·空集·空我·空欢"],
+      "gates": ["真我", "无限", "天慧", "繁星", "空梦", "黄金", "救世", "浮生", "刹那", "鏖灭", "旭光", "螺旋", "戒律"]
+    },
+    "style": "先解锁武器并打出第一次分支，再开必杀切至延拓形态，贴近敌人交替使用分支聚怪和武器主动发射导弹。",
+    "sources": ["https://baike.mihoyo.com/bh3/wiki/content/2747/detail", "https://www.gamersky.com/handbooksy/202309/1648149.shtml", "https://rentry.org/ElysianRealm"]
+  }
+}

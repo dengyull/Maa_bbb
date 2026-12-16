@@ -1,0 +1,28 @@
+{
+  "character": "处刑装·紫苑",
+  "variant": "elysian_twilight",
+  "profile": {
+    "requires_signet": "逐恶",
+    "damage_type": "物理",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "ultimate", "attack", "attack", "attack", "attack", "attack", "branch"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["逐恶", "刑谴", "暮索"],
+      "cores": ["天慧之真言", "汝，当为戒律所佑", "像是繁星，闪耀着的", "黄金的咏叹"],
+      "gates": ["真我", "天慧", "戒律", "繁星", "黄金", "空梦", "救世", "浮生", "刹那", "鏖灭", "无限", "旭光", "螺旋"]
+    },
+    "aliases": ["暮光骑士·月煌"],
+    "equipment_note": "启用增幅核心「暮光骑士·月煌」。",
+    "style": "武器主动配合必杀快速叠连击，沸血值满时长按普攻突进，进入沸血状态后以多段普攻积累极化因子并接蓄力。",
+    "sources": [
+      "https://game.xiaomi.com/viewpoint/1327419261_1645090603971_100",
+      "https://www.taptap.cn/moment/15223430139875167",
+      "https://game.xiaomi.com/viewpoint/1098264873_1635494887429_16",
+      "https://rentry.org/ElysianRealm"
+    ],
+    "note": "对应处刑装·紫苑开启增幅核心后的装甲。"
+  }
+}

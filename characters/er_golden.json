@@ -1,0 +1,21 @@
+{
+  "character": "黄金·璀耀之歌",
+  "variant": "elysian_golden",
+  "profile": {
+    "requires_signet": "咏叙",
+    "damage_type": "雷电",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["ultimate", "weapon", "attack", "attack", "attack", "attack", "attack", "attack"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["咏叙", "交响", "赋格"],
+      "cores": ["汝，当为戒律所佑", "鏖斗·鏖战·鏖杀·鏖灭", "旭光，长明不落", "空梦·空集·空我·空欢"],
+      "gates": ["真我", "戒律", "鏖灭", "旭光", "空梦", "繁星", "救世", "浮生", "刹那", "黄金", "天慧", "无限", "螺旋"]
+    },
+    "style": "开必杀进入强化演奏，点按普攻连续触发分支，穿插武器技并在强化结束时续必杀。",
+    "sources": ["https://game.xiaomi.com/viewpoint/1414251050_1651226353180_13", "https://rentry.org/ElysianRealm"],
+    "note": "能量回转不够时先拿赋格，能量充足再补交响。"
+  }
+}

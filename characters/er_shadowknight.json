@@ -1,0 +1,38 @@
+{
+  "character": "影骑士·月轮",
+  "variant": "elysian_shadowknight",
+  "profile": {
+    "requires_signet": "月食",
+    "damage_type": "雷电",
+    "opening": ["support_1", "support_2"],
+    "cycle": [
+      "hold_ultimate",
+      "weapon",
+      "dodge",
+      "ultimate",
+      "ultimate",
+      "ultimate",
+      "ultimate",
+      "ultimate",
+      "dodge",
+      "ultimate",
+      "ultimate",
+      "ultimate",
+      "ultimate",
+      "ultimate"
+    ],
+    "interval_ms": 220,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["月食", "诸势", "意劲"],
+      "cores": ["鏖斗·鏖战·鏖杀·鏖灭", "天慧之真言", "浮生茫茫，百态皆苦", "空梦·空集·空我·空欢"],
+      "gates": ["真我", "鏖灭", "天慧", "浮生", "空梦", "刹那", "救世", "黄金", "无限", "繁星", "旭光", "螺旋", "戒律"]
+    },
+    "action_delay_ms": {
+      "ultimate": 135
+    },
+    "style": "长按必杀进入月食形态，武器技后闪避接连点必杀打百裂拳，闪避恢复后重新衔接。",
+    "sources": ["https://game.xiaomi.com/viewpoint/16515215_1705582399541_13", "https://app.ali213.net/gl/1025681.html", "https://rentry.org/ElysianRealm"]
+  }
+}

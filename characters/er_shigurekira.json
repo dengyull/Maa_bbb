@@ -1,0 +1,24 @@
+{
+  "character": "糖露星霜",
+  "variant": "elysian_shigurekira",
+  "profile": {
+    "requires_signet": "轮舞",
+    "damage_type": "冰冻",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["dodge", "attack", "weapon", "attack", "branch", "weapon", "attack", "branch"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["轮舞", "星途", "音谱"],
+      "cores": ["幕间剧「逆转的螺旋」", "鏖斗·鏖战·鏖杀·鏖灭", "汝，当为戒律所佑", "空梦·空集·空我·空欢"],
+      "gates": ["真我", "螺旋", "鏖灭", "戒律", "空梦", "繁星", "救世", "浮生", "刹那", "黄金", "天慧", "无限", "旭光"]
+    },
+    "action_delay_ms": {
+      "weapon": 420
+    },
+    "style": "闪避接点按普攻触发强力攻击，武器技后接普攻补满应援力，长按攻击狙击并缩短武器冷却。",
+    "sources": ["https://m.ali213.net/news/gl2306/1074619.html", "https://honkaiimpact3.hoyoverse.com/m/asia/zh-cn/news/111877?cate=542", "https://rentry.org/ElysianRealm"],
+    "note": "武器技后点按即回满应援力需补音谱，未拿到时用普攻补足。"
+  }
+}

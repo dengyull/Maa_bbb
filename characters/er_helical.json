@@ -1,0 +1,20 @@
+{
+  "character": "螺旋·愚戏之匣",
+  "variant": "elysian_helical",
+  "profile": {
+    "requires_signet": "奇术",
+    "damage_type": "火焰",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["ultimate", "weapon", "ultimate", "branch", "weapon", "branch"],
+    "interval_ms": 220,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["奇术", "伪饰", "群集"],
+      "cores": ["幕间剧「逆转的螺旋」", "无限的「X」", "像是繁星，闪耀着的", "天慧之真言"],
+      "gates": ["真我", "螺旋", "无限", "繁星", "天慧", "空梦", "救世", "浮生", "刹那", "鏖灭", "黄金", "旭光", "戒律"]
+    },
+    "style": "开必杀后打武器技并用终结技退场，长按普攻进入武装形态，切至重炮后继续长按射击。",
+    "sources": ["https://game.xiaomi.com/viewpoint/1190871803_1658152238841_13", "https://rentry.org/ElysianRealm"]
+  }
+}

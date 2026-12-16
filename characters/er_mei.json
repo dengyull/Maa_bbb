@@ -1,0 +1,23 @@
+{
+  "character": "镇×偃月叩晓",
+  "variant": "elysian_mei",
+  "profile": {
+    "requires_signet": "悬光",
+    "damage_type": "物理",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "attack", "ultimate", "ultimate"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["悬光", "宵守"],
+      "cores": ["鏖斗·鏖战·鏖杀·鏖灭", "像是繁星，闪耀着的", "救世者的王剑", "空梦·空集·空我·空欢"],
+      "gates": ["真我", "鏖灭", "繁星", "救世", "空梦", "螺旋", "浮生", "刹那", "黄金", "天慧", "无限", "旭光", "戒律"]
+    },
+    "action_delay_ms": {
+      "ultimate": 630
+    },
+    "style": "非星环流先点武器再接一次普攻，随后分两次点按必杀完成斩击，动作收尾后从武器重新起手。",
+    "sources": ["https://news.17173.com/content/02052026/182621819.shtml", "https://bh3.mihoyo.com/news/694/162560", "https://rentry.org/ElysianRealm"]
+  }
+}

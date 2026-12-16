@@ -1,0 +1,20 @@
+{
+  "character": "缭乱星棘",
+  "variant": "elysian_oven",
+  "profile": {
+    "requires_signet": "锋燎",
+    "damage_type": "火焰",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "branch", "attack", "attack", "attack", "branch", "ultimate"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["锋燎", "煌阵", "璀光"],
+      "cores": ["浮生茫茫，百态皆苦", "天慧之真言", "黄金的咏叹", "鏖斗·鏖战·鏖杀·鏖灭"],
+      "gates": ["真我", "浮生", "天慧", "黄金", "鏖灭", "救世", "刹那", "无限", "空梦", "繁星", "旭光", "螺旋", "戒律"]
+    },
+    "style": "武器技能补星能，满能时蓄力进入星铠，打三段普攻积攒星焰，再蓄力退出星铠并在必杀可用时释放。",
+    "sources": ["https://www.taptap.cn/moment/239492874817768337", "https://moegirl.uk/%E4%B8%BD%E5%A1%94%C2%B7%E6%B4%9B%E4%B8%9D%E8%96%87%E7%91%9F%28%E5%B4%A9%E5%9D%8F3%29/%E7%BC%AD%E4%B9%B1%E6%98%9F%E6%A3%98"]
+  }
+}

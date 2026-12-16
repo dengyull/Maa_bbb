@@ -1,0 +1,20 @@
+{
+  "character": "女武神·荣光",
+  "variant": "elysian_gloria",
+  "profile": {
+    "requires_signet": "战歌",
+    "damage_type": "火焰",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "branch", "ultimate", "branch", "dodge", "weapon", "branch"],
+    "interval_ms": 220,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["战歌", "荣耀", "凯旋"],
+      "cores": ["鏖斗·鏖战·鏖杀·鏖灭", "汝，当为戒律所佑", "幕间剧「逆转的螺旋」", "像是繁星，闪耀着的"],
+      "gates": ["真我", "鏖灭", "戒律", "螺旋", "繁星", "浮生", "救世", "刹那", "黄金", "天慧", "无限", "空梦", "旭光"]
+    },
+    "style": "武器投技后接蓄力，必杀开启后再次蓄力，闪避取消后摇并以投技接蓄力反复引爆辉耀标记。",
+    "sources": ["https://news.17173.com/z/bh3/content/07232021/170539390.shtml", "https://rentry.org/ElysianRealm"]
+  }
+}

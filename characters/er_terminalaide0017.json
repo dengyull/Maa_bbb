@@ -1,0 +1,20 @@
+{
+  "character": "终末协理0017",
+  "variant": "elysian_terminalaide0017",
+  "profile": {
+    "requires_signet": "导源",
+    "damage_type": "物理",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["branch", "weapon", "ultimate", "weapon"],
+    "interval_ms": 220,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["导源", "递归", "整构"],
+      "cores": ["幕间剧「逆转的螺旋」", "救世者的王剑", "像是繁星，闪耀着的", "空梦·空集·空我·空欢"],
+      "gates": ["真我", "螺旋", "救世", "繁星", "空梦", "黄金", "浮生", "刹那", "鏖灭", "天慧", "无限", "旭光", "戒律"]
+    },
+    "style": "长按普攻打分支并点按武器触发SP技能，接必杀和武器追击，充满反应能量后继续分支。",
+    "sources": ["https://www.gamersky.com/handbooksy/202305/1593277.shtml", "https://bbs.4399.cn/thread-view-tid-39131557", "https://rentry.org/ElysianRealm"]
+  }
+}

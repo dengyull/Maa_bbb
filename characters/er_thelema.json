@@ -1,0 +1,27 @@
+{
+  "character": "享乐狂宴·邀影",
+  "variant": "elysian_thelema",
+  "profile": {
+    "requires_signet": "飨宴",
+    "damage_type": "冰冻",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "dodge", "attack", "attack", "attack", "attack", "attack", "attack"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["飨宴", "金杯", "贵胄"],
+      "cores": ["无限的「X」", "刹那一刀「苦夜叉」", "像是繁星，闪耀着的", "空梦·空集·空我·空欢"],
+      "gates": ["真我", "无限", "刹那", "繁星", "空梦", "螺旋", "救世", "浮生", "鏖灭", "黄金", "天慧", "旭光", "戒律"]
+    },
+    "cycle_by_signet": {
+      "金杯": ["weapon", "dodge", "attack", "attack", "attack", "attack", "attack", "attack", "ultimate"]
+    },
+    "action_delay_ms": {
+      "dodge": 160
+    },
+    "style": "保持星环满能，武器聚怪后闪避补满宴乐，再连点普攻把六格动能转成幻影穿刺，拿到金杯后在闪避耗尽时用必杀回次数。",
+    "sources": ["https://news.17173.com/content/03292024/234859104.shtml", "https://rentry.org/ElysianRealm"],
+    "note": "闪避冷却时可轮换点武器、长按武器和普攻第三击补动能，固定按键序列只表示闪避可用时的主循环。"
+  }
+}

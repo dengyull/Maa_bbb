@@ -1,0 +1,26 @@
+{
+  "character": "女武神·强袭",
+  "variant": "elysian_bladestrike",
+  "profile": {
+    "requires_signet": "流电",
+    "damage_type": "物理",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["attack", "attack", "attack", "attack", "attack", "ultimate", "dodge", "attack", "attack", "attack"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["流电", "业物", "启念"],
+      "cores": ["天慧之真言", "救世者的王剑", "像是繁星，闪耀着的", "汝，当为戒律所佑"],
+      "gates": ["真我", "天慧", "救世", "繁星", "戒律", "黄金", "浮生", "刹那", "鏖灭", "无限", "空梦", "旭光", "螺旋"]
+    },
+    "action_delay_ms": {
+      "dodge": 90
+    },
+    "aliases": ["破晓强袭"],
+    "equipment_note": "启用增幅核心「破晓强袭」。",
+    "style": "以普攻收尾和必杀补充电磁能量，攒满四格后在闪避中按普攻投出御魂闪刃，再接虚空斩。",
+    "sources": ["https://news.17173.com/z/bh3/content/09152021/180122878.shtml", "https://wiki.biligame.com/bh3/%E7%A0%B4%E6%99%93%E5%BC%BA%E8%A2%AD", "https://rentry.org/ElysianRealm"],
+    "note": "对应女武神·强袭开启增幅核心后的装甲。"
+  }
+}

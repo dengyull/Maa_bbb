@@ -1,0 +1,24 @@
+{
+  "character": "女武神·巡矢",
+  "variant": "elysian_helia",
+  "profile": {
+    "requires_signet": "烁电",
+    "damage_type": "雷电",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "attack", "attack", "weapon"],
+    "interval_ms": 275,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["烁电", "设变", "静虑"],
+      "cores": ["黄金的咏叹", "天慧之真言", "刹那一刀「苦夜叉」", "空梦·空集·空我·空欢"],
+      "gates": ["真我", "黄金", "天慧", "刹那", "空梦", "鏖灭", "救世", "浮生", "无限", "繁星", "旭光", "螺旋", "戒律"]
+    },
+    "action_delay_ms": {
+      "weapon": 450
+    },
+    "style": "先用武器接两次普攻攒动能，满条时再用武器启动急速射击，靠近掉落的动能球续射，保持星环满能。",
+    "sources": ["https://news.17173.com/z/bh3/content/02162024/220619645.shtml", "https://rentry.org/ElysianRealm"],
+    "note": "连续射击时不反复按武器，拾球需要走位，切波或长时间射击后再重新启动。"
+  }
+}

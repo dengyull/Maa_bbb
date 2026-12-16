@@ -1,0 +1,20 @@
+{
+  "character": "月下初拥",
+  "variant": "elysian_lunakindred",
+  "profile": {
+    "requires_signet": "浸影",
+    "damage_type": "物理",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["ultimate", "branch", "branch", "branch", "branch", "branch"],
+    "interval_ms": 220,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["浸影", "血宴", "镌印"],
+      "cores": ["鏖斗·鏖战·鏖杀·鏖灭", "汝，当为戒律所佑", "像是繁星，闪耀着的", "空梦·空集·空我·空欢"],
+      "gates": ["真我", "鏖灭", "戒律", "繁星", "空梦", "无限", "救世", "浮生", "刹那", "黄金", "天慧", "旭光", "螺旋"]
+    },
+    "style": "开启必杀触发「血宴」后持续打蓄力斧击，连击四次后保持加速，必杀冷却结束且能量足够时再开下一轮。",
+    "sources": ["https://game.xiaomi.com/viewpoint/1327419261_1640006734783_13", "https://game.xiaomi.com/viewpoint/1327419261_1644332965515_100", "https://rentry.org/ElysianRealm"]
+  }
+}

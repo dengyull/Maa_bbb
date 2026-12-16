@@ -17,10 +17,13 @@
     "hold_attack": false,
     "signet_plan": {
       "exclusive": ["华裳", "尽善", "粉黛"],
-      "cores": ["黄金的咏叹", "鏖兵·鏖剪·鏖馘·鏖灭", "空梦·空集·空我·空欢", "颠末的螺旋"],
+      "cores": ["黄金的咏叹", "鏖兵·鏖剪·鏖馘·鏖灭", "空梦·空集·空我·空欢", "幕间剧「颠末的螺旋」"],
       "gates": ["真我", "黄金", "鏖灭", "繁星", "空梦", "螺旋", "戒律", "天慧", "浮生", "无限", "旭光", "刹那", "救世"]
     },
-    "source": "https://www.miyoushe.com/ys/article/71171372"
+    "source": "https://www.miyoushe.com/ys/article/71171372",
+    "damage_type": "雷电",
+    "style": "常规非星环流先用两位女武神助战，之后持续点按武器，等助战冷却后补放，不主动切星环。",
+    "sources": ["https://www.miyoushe.com/ys/article/71171372", "https://news.17173.com/content/12052025/224126432.shtml", "https://rentry.org/ElysianRealm"]
   },
   "touch_actions": {
     "attack": [1173, 615],

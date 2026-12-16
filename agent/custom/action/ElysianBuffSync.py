@@ -18,6 +18,7 @@ BUFF_ROWS = (
 )
 
 BUFF_COSTS = (0, 5, 5, 10, 10, 15, 15)
+LAST_TWO_TARGETS = (False,) * (len(BUFF_ROWS) - 2) + (True, True)
 # 战前增益界面右上角固定显示「x/30」，7 条全部勾选的总负荷是 60，超出上限的部分必然选不上。
 BUFF_LIMIT = 30
 # 桌面端实测行距 61px（与安卓一致）；读不到两行以上时用它兜底推算行位置。
@@ -275,6 +276,23 @@ class ElysianBuffSync(CustomAction):
         self.logger.ui(message + "（可在任务设置里关掉部分增益）", "yellow")
         return kept
 
+    def sync_last_two(self):
+        """增益说明随天气轮换。按列表顺序清掉旧勾选，再由底部向上定位最后两行。"""
+        for upper, indexes in ((True, range(3)), (False, range(3, len(BUFF_ROWS)))):
+            self.edge(upper)
+            for index in indexes:
+                if not self.set_row(index, LAST_TWO_TARGETS[index]):
+                    raise RuntimeError(f"未确认战前增益第 {index + 1} 条，已停止出击")
+
+        # 游戏切换互斥增益时可能撤销先前的勾选。按最终画面复核，不用提示文字推断。
+        actual = []
+        for upper, indexes in ((True, range(3)), (False, range(3, len(BUFF_ROWS)))):
+            self.edge(upper)
+            actual.extend(self.row_state(index)[0] for index in indexes)
+        if tuple(actual) != LAST_TWO_TARGETS:
+            raise RuntimeError("战前增益与仅最后两条不符，已停止出击")
+        return actual
+
     def sync(self, targets):
         targets = self.budget(targets)
         skipped = []
@@ -322,7 +340,7 @@ class ElysianBuffSync(CustomAction):
             if len(targets) != 7 or any(type(value) is not bool for value in targets):
                 raise ValueError("战前增益目标必须包含七个是/否设置")
             self.logger.ui("按配置核对战前增益：先取消旧选择，再补选", "cyan")
-            applied = self.sync(targets)
+            applied = self.sync_last_two() if params.get("last_two") is True else self.sync(targets)
             if not context.override_pipeline({"乐土战前-同步增益": {"enabled": False}}):
                 raise RuntimeError("战前增益同步完成标记失败")
             self.logger.info(f"战前增益同步完成：{applied}")

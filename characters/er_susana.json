@@ -1,0 +1,20 @@
+{
+  "character": "女武神·热砂",
+  "variant": "elysian_susana",
+  "profile": {
+    "requires_signet": "娑影",
+    "damage_type": "物理",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "branch", "weapon", "branch", "weapon", "branch"],
+    "interval_ms": 220,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["娑影", "辉彩", "财珍"],
+      "cores": ["旭光，长明不落", "幕间剧「逆转的螺旋」", "黄金的咏叹", "像是繁星，闪耀着的"],
+      "gates": ["真我", "旭光", "螺旋", "黄金", "繁星", "空梦", "救世", "浮生", "刹那", "鏖灭", "天慧", "无限", "戒律"]
+    },
+    "style": "先用武器技回满动能，长按普攻打出流血分支，武器冷却恢复后继续交替使用。",
+    "sources": ["https://game.xiaomi.com/viewpoint/205989530_1698423818493_100", "https://rentry.org/ElysianRealm"]
+  }
+}

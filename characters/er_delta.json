@@ -1,0 +1,31 @@
+{
+  "character": "樱桃炸弹",
+  "variant": "elysian_delta",
+  "profile": {
+    "requires_signet": "寂静",
+    "damage_type": "物理",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "ultimate", "attack", "attack", "attack", "attack", "attack"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["寂静", "调和", "狂热"],
+      "cores": ["像是繁星，闪耀着的", "汝，当为戒律所佑", "救世者的王剑", "幕间剧「逆转的螺旋」"],
+      "gates": ["真我", "繁星", "戒律", "救世", "螺旋", "空梦", "浮生", "刹那", "鏖灭", "黄金", "天慧", "无限", "旭光"]
+    },
+    "action_delay_ms": {
+      "ultimate": 650
+    },
+    "aliases": ["狂热蓝调Δ", "狂热蓝调"],
+    "equipment_note": "启用增幅核心「狂热蓝调Δ」。推荐睡美人之梦触发反击。",
+    "style": "用睡美人之梦的主动衔接必杀反击，进入狂热后连续普攻，等待必杀与武器主动冷却结束再重复。",
+    "sources": [
+      "https://game.xiaomi.com/viewpoint/1190871803_1654699042681_13",
+      "https://game.xiaomi.com/viewpoint/205989530_1682081520035_13",
+      "https://www.taptap.cn/moment/281381691296055458",
+      "https://rentry.org/ElysianRealm"
+    ],
+    "note": "对应樱桃炸弹开启增幅核心后的装甲。武器触发反击的时机依赖睡美人之梦，其他武器需配合敌人攻击。"
+  }
+}

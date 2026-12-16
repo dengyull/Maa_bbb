@@ -1,0 +1,23 @@
+{
+  "character": "一客逍游",
+  "variant": "elysian_peregrinesword",
+  "profile": {
+    "requires_signet": "逸兴",
+    "damage_type": "物理",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "dodge", "weapon", "dodge", "weapon", "weapon"],
+    "interval_ms": 220,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["逸兴", "乘风", "五味"],
+      "cores": ["旭光，长明不落", "鏖斗·鏖战·鏖杀·鏖灭", "像是繁星，闪耀着的", "幕间剧「逆转的螺旋」"],
+      "gates": ["真我", "旭光", "鏖灭", "繁星", "螺旋", "天慧", "空梦", "救世", "浮生", "刹那", "黄金", "无限", "戒律"]
+    },
+    "action_delay_ms": {
+      "dodge": 120
+    },
+    "style": "非星环流两次用武器接闪避，再连续点两次武器打完本轮，保持场上流血后从第一步重来。",
+    "sources": ["https://news.17173.com/content/03282025/162707190.shtml", "https://rentry.org/ElysianRealm", "https://www.taptap.cn/moment/654271026204509993?group_id=17"]
+  }
+}

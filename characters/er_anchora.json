@@ -1,0 +1,20 @@
+{
+  "character": "不灭星锚",
+  "variant": "elysian_anchora",
+  "profile": {
+    "requires_signet": "群星",
+    "damage_type": "火焰",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["ultimate", "ultimate", "ultimate", "ultimate", "branch", "ultimate", "ultimate", "ultimate"],
+    "interval_ms": 220,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["群星", "长烁", "日冕"],
+      "cores": ["救世者的王剑", "汝，当为戒律所佑", "黄金的咏叹", "像是繁星，闪耀着的"],
+      "gates": ["真我", "救世", "戒律", "黄金", "繁星", "空梦", "浮生", "刹那", "鏖灭", "天慧", "无限", "旭光", "螺旋"]
+    },
+    "style": "连续点按必杀积攒星能，星能满格时长按攻击进入星铠，再连按三次必杀打出终结技。",
+    "sources": ["https://game.xiaomi.com/viewpoint/16515215_1652521924252_13", "https://news.17173.com/z/bh3/content/11242020/102623196.shtml", "https://rentry.org/ElysianRealm"]
+  }
+}

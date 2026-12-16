@@ -1,0 +1,20 @@
+{
+  "character": "御神装·勿忘",
+  "variant": "elysian_moment",
+  "profile": {
+    "requires_signet": "缭乱",
+    "damage_type": "冰冻",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["dodge", "attack", "branch", "branch", "branch", "branch"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["缭乱", "雪风"],
+      "cores": ["旭光，长明不落", "浮生茫茫，百态皆苦", "鏖斗·鏖战·鏖杀·鏖灭", "像是繁星，闪耀着的"],
+      "gates": ["真我", "旭光", "浮生", "鏖灭", "繁星", "戒律", "救世", "刹那", "黄金", "天慧", "无限", "空梦", "螺旋"]
+    },
+    "style": "先闪避接普攻提升伤害，再连续打分支斩击，借「缭乱」在动能耗尽时触发闪避技能回能并继续分支。",
+    "sources": ["https://www.taptap.cn/moment/300280782579042858", "https://rentry.org/ElysianRealm"]
+  }
+}

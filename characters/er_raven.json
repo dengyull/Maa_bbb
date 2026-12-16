@@ -1,0 +1,20 @@
+{
+  "character": "午夜苦艾",
+  "variant": "elysian_raven",
+  "profile": {
+    "requires_signet": "危雾",
+    "damage_type": "火焰",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["attack", "attack", "attack", "attack", "attack", "branch", "ultimate", "weapon"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["危雾", "无矢"],
+      "cores": ["幕间剧「逆转的螺旋」", "汝，当为戒律所佑", "像是繁星，闪耀着的", "黄金的咏叹"],
+      "gates": ["真我", "螺旋", "戒律", "繁星", "黄金", "刹那", "救世", "浮生", "鏖灭", "天慧", "无限", "空梦", "旭光"]
+    },
+    "style": "以普攻积攒羽毛，羽毛足够时蓄力回收并补能，必杀制造烟雾后及时用武器主动引爆。",
+    "sources": ["https://www.taptap.cn/moment/192585583720139509", "https://rentry.org/ElysianRealm"]
+  }
+}

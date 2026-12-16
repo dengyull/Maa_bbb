@@ -1,0 +1,20 @@
+{
+  "character": "薪炎之律者",
+  "variant": "elysian_flamescion",
+  "profile": {
+    "requires_signet": "热流",
+    "damage_type": "火焰",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["dodge", "attack", "branch", "attack", "attack", "attack", "dodge", "branch"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["热流", "星火", "重燃"],
+      "cores": ["鏖斗·鏖战·鏖杀·鏖灭", "天慧之真言", "刹那一刀「苦夜叉」", "无限的「X」"],
+      "gates": ["真我", "鏖灭", "天慧", "刹那", "无限", "空梦", "救世", "浮生", "黄金", "繁星", "旭光", "螺旋", "戒律"]
+    },
+    "style": "先闪避引出黑洞，再长按普攻进入律者形态，过热消退后打分支，取得「重燃」后可用极限闪避清空热量再接分支。",
+    "sources": ["https://game.xiaomi.com/viewpoint/16515215_1696676838581_13", "https://www.gamersky.com/handbooksy/202308/1633093.shtml", "https://rentry.org/ElysianRealm"]
+  }
+}

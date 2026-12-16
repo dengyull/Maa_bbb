@@ -1,0 +1,26 @@
+{
+  "character": "辉骑士·月魄",
+  "variant": "elysian_excelsis",
+  "profile": {
+    "requires_signet": "王翼",
+    "damage_type": "物理",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["ultimate", "dodge", "attack", "dodge", "attack", "dodge", "attack", "weapon"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["王翼", "英魂", "炳辉"],
+      "cores": ["刹那一刀「苦夜叉」", "鏖斗·鏖战·鏖杀·鏖灭", "黄金的咏叹", "救世者的王剑"],
+      "gates": ["真我", "刹那", "鏖灭", "黄金", "救世", "天慧", "浮生", "无限", "空梦", "繁星", "旭光", "螺旋", "戒律"]
+    },
+    "style": "开必杀后向敌人闪避触发防御反击，点按攻击释放强化幻灵斩，循环三次后以武器主动收尾。",
+    "sources": [
+      "https://www.gamersky.com/handbooksy/202201/1450805.shtml",
+      "https://game.xiaomi.com/viewpoint/1190871803_1651851604481_13",
+      "https://game.xiaomi.com/viewpoint/1098264873_1587538968329_16",
+      "https://rentry.org/ElysianRealm"
+    ],
+    "note": "以黑渊白花超限武器的主动技结束爆发。"
+  }
+}

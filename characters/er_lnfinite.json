@@ -1,0 +1,20 @@
+{
+  "character": "无限·噬界之蛇",
+  "variant": "elysian_lnfinite",
+  "profile": {
+    "requires_signet": "袭暗",
+    "damage_type": "雷电",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "hold_ultimate", "ultimate", "attack", "ultimate", "attack", "ultimate", "attack", "ultimate", "attack"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["袭暗", "登神"],
+      "cores": ["无限的「X」", "浮生茫茫，百态皆苦", "像是繁星，闪耀着的", "空梦·空集·空我·空欢"],
+      "gates": ["真我", "无限", "浮生", "繁星", "空梦", "刹那", "救世", "鏖灭", "黄金", "天慧", "旭光", "螺旋", "戒律"]
+    },
+    "style": "武器技起手，长按必杀展开领域，短按必杀打分支再接强化普攻，交替循环消耗起源之种。",
+    "sources": ["https://www.taptap.cn/moment/192214254990920469", "https://game.xiaomi.com/viewpoint/1327419261_1646920227841_13", "https://rentry.org/ElysianRealm"]
+  }
+}

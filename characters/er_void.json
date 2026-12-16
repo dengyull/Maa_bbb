@@ -1,0 +1,20 @@
+{
+  "character": "空之律者",
+  "variant": "elysian_void",
+  "profile": {
+    "requires_signet": "内能",
+    "damage_type": "物理",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["dodge", "attack", "weapon", "dodge", "attack", "dodge", "attack"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["内能", "空棘"],
+      "cores": ["幕间剧「逆转的螺旋」", "刹那一刀「苦夜叉」", "无限的「X」", "黄金的咏叹"],
+      "gates": ["真我", "螺旋", "刹那", "无限", "黄金", "旭光", "救世", "浮生", "鏖灭", "天慧", "空梦", "繁星", "戒律"]
+    },
+    "style": "朝敌群闪避接普攻触发响指，穿插武器主动生成空间核心，依靠「内能」缩短冷却后再次闪避接普攻。",
+    "sources": ["https://game.xiaomi.com/viewpoint/1190871803_1660062863897_16", "https://www.gamersky.com/handbooksy/202309/1644276.shtml", "https://rentry.org/ElysianRealm"]
+  }
+}

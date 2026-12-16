@@ -21,7 +21,11 @@
       "cores": ["无限的「M」", "浮生茫茫，百态皆苦", "汝，当为戒律所佑", "鏖兵·鏖剪·鏖馘·鏖灭"],
       "gates": ["真我", "无限", "浮生", "戒律", "鏖灭", "空梦", "黄金", "繁星", "螺旋", "刹那", "天慧", "旭光", "救世"]
     },
-    "source": "https://www.miyoushe.com/ys/article/56355890"
+    "source": "https://www.miyoushe.com/ys/article/56355890",
+    "damage_type": "雷电",
+    "style": "睡觉流先聚怪再开一次必杀，睡眠期间让手偶持续输出，只补助战，散怪时优先用聚怪助战。",
+    "sources": ["https://www.miyoushe.com/ys/article/56355890", "https://www.taptap.cn/moment/575246191688681419", "https://rentry.org/ElysianRealm"],
+    "note": "必杀是开场动作，睡眠期间不重复施放，不适合把单键序列当成连发。"
   },
   "touch_actions": {
     "attack": [1173, 615],

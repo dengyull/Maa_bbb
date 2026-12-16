@@ -1,0 +1,25 @@
+{
+  "character": "咚！炽愿吉星",
+  "variant": "elysian_kiana",
+  "profile": {
+    "requires_signet": "盈愿",
+    "damage_type": "火焰",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "ultimate", "jump", "jump", "jump", "jump", "jump", "jump", "jump", "jump", "jump", "jump"],
+    "interval_ms": 220,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["盈愿", "绮梦", "逢吉"],
+      "cores": ["刹那一刀「苦夜叉」", "黄金的咏叹", "像是繁星，闪耀着的", "无限的「X」"],
+      "gates": ["真我", "刹那", "黄金", "繁星", "无限", "空梦", "鏖灭", "救世", "浮生", "天慧", "旭光", "螺旋", "戒律"]
+    },
+    "action_delay_ms": {
+      "jump": 220,
+      "ultimate": 750
+    },
+    "style": "跳鼓流先以武器标记敌人再开必杀，二段跳后持续点跳跃引爆八面鼓，等下砸结束再开大，刹那Ⅱ就绪时在大招前补一次闪避。",
+    "sources": ["https://news.17173.com/content/01242025/023309786.shtml", "https://rentry.org/ElysianRealm"],
+    "note": "跳跃次数按二段起跳和八面鼓展开，结束信号为下砸，尚未验证固定时序。"
+  }
+}

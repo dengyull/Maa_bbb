@@ -1,0 +1,20 @@
+{
+  "character": "时帆旅人",
+  "variant": "elysian_cabbage",
+  "profile": {
+    "requires_signet": "迭联",
+    "damage_type": "火焰",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "attack", "weapon", "attack", "ultimate", "weapon", "attack", "attack"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["迭联", "时晶", "刃装", "常量"],
+      "cores": ["天慧之真言", "像是繁星，闪耀着的", "空梦·空集·空我·空欢", "幕间剧「逆转的螺旋」"],
+      "gates": ["真我", "天慧", "繁星", "空梦", "螺旋", "鏖灭", "救世", "浮生", "刹那", "黄金", "无限", "旭光", "戒律"]
+    },
+    "style": "武器技发出环刃，回旋至身边时点按武器或普攻击回，能量足够时接必杀聚怪后继续弹射。",
+    "sources": ["https://m.hupu.com/bbs/61949142.html", "https://m.ali213.net/news/gl2211/948697.html", "https://rentry.org/ElysianRealm"]
+  }
+}

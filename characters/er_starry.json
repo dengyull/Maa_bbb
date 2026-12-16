@@ -1,0 +1,20 @@
+{
+  "character": "繁星·绘世之卷",
+  "variant": "elysian_starry",
+  "profile": {
+    "requires_signet": "溪林",
+    "damage_type": "物理",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["hold_ultimate", "weapon", "ultimate", "ultimate", "ultimate", "branch", "ultimate", "ultimate", "ultimate", "branch"],
+    "interval_ms": 220,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["溪林", "星夜", "云谷"],
+      "cores": ["旭光，长明不落", "浮生茫茫，百态皆苦", "无限的「X」", "空梦·空集·空我·空欢"],
+      "gates": ["真我", "旭光", "浮生", "无限", "空梦", "鏖灭", "救世", "刹那", "黄金", "天慧", "繁星", "螺旋", "戒律"]
+    },
+    "style": "长按必杀开画，展开十字架后点按三次必杀调色，长按普攻打出混色分支。",
+    "sources": ["https://game.xiaomi.com/viewpoint/1190871803_1656167191857_13", "https://rentry.org/ElysianRealm"]
+  }
+}
