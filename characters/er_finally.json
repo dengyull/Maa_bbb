@@ -1,0 +1,20 @@
+{
+  "character": "终焉之律者",
+  "variant": "elysian_finally",
+  "profile": {
+    "requires_signet": "时隙",
+    "damage_type": "火焰",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "attack", "attack", "attack", "branch", "ultimate", "weapon", "attack", "ultimate"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["时隙", "终月"],
+      "cores": ["汝，当为戒律所佑", "救世者的王剑", "黄金的咏叹", "鏖斗·鏖战·鏖杀·鏖灭"],
+      "gates": ["真我", "戒律", "救世", "黄金", "鏖灭", "螺旋", "浮生", "刹那", "天慧", "无限", "空梦", "繁星", "旭光"]
+    },
+    "style": "武器主动衔接普攻聚怪，必杀进入冷却后用普攻、武器技和分支回能减冷却，必杀可用即释放。",
+    "sources": ["https://www.gamersky.com/handbooksy/202309/1644937.shtml", "https://game.xiaomi.com/viewpoint/16515215_1674573626774_13", "https://game.xiaomi.com/viewpoint/16515215_1683806134392_13"]
+  }
+}

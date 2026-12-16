@@ -1,0 +1,20 @@
+{
+  "character": "位面武器·失序时空",
+  "variant": "elysian_heliareborn",
+  "profile": {
+    "requires_signet": "白矢",
+    "damage_type": "雷电",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "weapon", "weapon"],
+    "interval_ms": 220,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["白矢", "井仪", "参连"],
+      "cores": ["黄金的咏叹", "天慧之真言", "像是繁星，闪耀着的", "幕间剧「逆转的螺旋」"],
+      "gates": ["真我", "黄金", "天慧", "繁星", "螺旋", "空梦", "救世", "浮生", "刹那", "鏖灭", "无限", "旭光", "戒律"]
+    },
+    "style": "常规非星环流持续点武器，敌人分散时用武器接必杀聚怪，需要回血时打三轮武器接必杀后长按普攻。",
+    "sources": ["https://game.xiaomi.com/viewpoint/1457661188_1748701478067_13", "https://apps.apple.com/cn/app/%E5%B4%A9%E5%9D%8F3/id1143402987", "https://rentry.org/ElysianRealm"]
+  }
+}

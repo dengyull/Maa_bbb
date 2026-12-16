@@ -1,0 +1,21 @@
+{
+  "character": "空梦·掠集之兽",
+  "variant": "elysian_felis",
+  "profile": {
+    "requires_signet": "猫眼",
+    "damage_type": "冰冻",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["ultimate", "branch", "weapon", "branch", "weapon", "branch", "weapon", "branch", "weapon", "branch", "weapon", "branch", "weapon"],
+    "interval_ms": 220,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["猫眼", "隐爪"],
+      "cores": ["黄金的咏叹", "天慧之真言", "像是繁星，闪耀着的", "鏖斗·鏖战·鏖杀·鏖灭"],
+      "gates": ["真我", "黄金", "天慧", "繁星", "鏖灭", "戒律", "救世", "浮生", "刹那", "无限", "空梦", "旭光", "螺旋"]
+    },
+    "style": "必杀启动后在两种心情间用武器键切换，满心情打分支，两色分支后以猫猫急袭收尾。",
+    "sources": ["https://game.xiaomi.com/viewpoint/16515215_1647419703646_13", "https://rentry.org/ElysianRealm"],
+    "note": "按超限武器推荐双专属，未超限时第二枚改选刃尾。"
+  }
+}

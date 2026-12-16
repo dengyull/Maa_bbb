@@ -20,7 +20,10 @@
       "cores": ["鏖斗·鏖战·鏖杀·鏖灭", "浮生茫茫，百态皆苦", "天慧之真言", "空梦·空集·空我·空欢"],
       "gates": ["真我", "鏖灭", "浮生", "天慧", "空梦", "繁星", "螺旋", "刹那", "黄金", "戒律", "无限", "旭光", "救世"]
     },
-    "source": "https://www.miyoushe.com/ys/article/71171372"
+    "source": "https://www.miyoushe.com/ys/article/71171372",
+    "damage_type": "火焰",
+    "style": "先开两位助战，以连续普攻触发极诣，再用玄迹强化。保留星环能量。",
+    "sources": ["https://www.miyoushe.com/ys/article/71171372", "https://game.xiaomi.com/viewpoint/205989530_1703485483763_13", "https://rentry.org/ElysianRealm"]
   },
   "touch_actions": {
     "attack": [1173, 615],

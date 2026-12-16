@@ -17,8 +17,8 @@ class CombatActions:
 
     def __init__(self, context: Context, role_name: str = ""):
         self.context = context
-        self._clear_old_logs()
         self.logger = self._setup_logger(role_name)
+        self._clear_old_logs()
 
     def _setup_logger(self, role_name: str):
         debug_dir = "debug"
@@ -82,94 +82,58 @@ class CombatActions:
                     except Exception as e:
                         self.logger.error(f"处理文件 {file} 时出错: {e}")
 
-    def attack(self):# 普攻
-        """
-        攻击
-        执行一次攻击操作。
-        """
-        image = self.context.tasker.controller.post_screencap().wait().get()
-        if self.context.run_recognition("战斗逻辑-战斗中", image):
-            return self.context.run_action("攻击_action")
+    def _combat_action(self, node, duration=None):
+        """执行前确认战斗画面；长按时长只覆盖本次动作，避免污染后续轮次。"""
+        if not self.check_status("战斗逻辑-战斗中") or self.context.tasker.stopping:
+            return False
+        if duration is None:
+            result = self.context.run_action(node)
+        else:
+            result = self.context.run_action(node, pipeline_override={
+                node: {"action": {"param": {"duration": duration}}}
+            })
+        return bool(result and result.success)
+
+    def wait_ms(self, duration):
+        deadline = time.monotonic() + duration / 1000
+        while not self.context.tasker.stopping:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return True
+            time.sleep(min(remaining, .02))
         return False
 
-    def long_press_attack(self, duration: int = 500):# 分支攻击(长按普攻)
-        """
-        长按攻击
-        按住攻击键一段时间。
-        :param duration: 长按时间(毫秒),默认500
-        原本为1000太长了有点
-        """
-        if duration != 500:
-            self.context.override_pipeline(
-                {"长按攻击_action": {"action": {"param": {"duration": duration}}}}
-            )
-        return self.context.run_action("长按攻击_action")
+    def attack(self):
+        return self._combat_action("攻击_action")
 
-    def dodge(self):# 闪避
-        """
-        闪避
-        执行一次闪避操作。
-        """
-        image = self.context.tasker.controller.post_screencap().wait().get()
-        if self.context.run_recognition("战斗逻辑-战斗中", image):
-            return self.context.run_action("闪避_action")
-        return False
+    def long_press_attack(self, duration: int = 500):
+        return self._combat_action("长按攻击_action", duration)
 
-    def long_press_dodge(self, duration: int = 1000):# 特殊闪避(长按闪避),eg:终焉的时停
-        """
-        长按闪避
-        按住闪避键一段时间。
-        :param duration: 长按时间(毫秒),默认500
-        原本为1000太长了有点
-        """
-        if duration != 500:
-            self.context.override_pipeline(
-                {"长按闪避_action": {"action": {"param": {"duration": duration}}}}
-            )
-        return self.context.run_action("长按闪避_action")
+    def dodge(self):
+        return self._combat_action("闪避_action")
 
-    def use_skill(self, duration: int = 0):#武器技
-        """
-        使用武器技
-        执行一次武器技释放操作。
-        :param duration: 武器技释放后等待时间(毫秒),默认0
-        """
-        image = self.context.tasker.controller.post_screencap().wait().get()
-        if self.context.run_recognition("战斗逻辑-战斗中", image):
-            self.context.run_action("武器技_action")
-            time.sleep(duration / 1000)
-            return True
-        return False
+    def long_press_dodge(self, duration: int = 1000):
+        return self._combat_action("长按闪避_action", duration)
 
-    def use_ultimate_skill(self, duration: int = 0):#点按必杀
-        """
-        使用必杀技能
-        点击一次必杀
-        """
-        image = self.context.tasker.controller.post_screencap().wait().get()
-        if self.context.run_recognition("战斗逻辑-战斗中", image):
-            self.context.run_action("必杀_action")
-            time.sleep(duration / 150)
-            return True
-        return False
-    def long_ultimate_skill(self, duration: int = 500):# 特殊必杀(长按必杀),eg:终焉大招
-        """
-        长按必杀
-        按住必杀键一段时间。
-        :param duration: 长按时间(毫秒),默认500
-        原本为1000太长了有点
-        """
-        if duration != 500:
-            self.context.override_pipeline(
-                {"长按必杀_action": {"action": {"param": {"duration": duration}}}}
-            )
-        return self.context.run_action("长按必杀_action")
+    def use_skill(self, duration: int = 0):
+        """武器技，释放后等待 duration 毫秒。"""
+        return self._combat_action("武器技_action") and self.wait_ms(duration)
+
+    def use_ultimate_skill(self, duration: int = 0):
+        """点按必杀，释放后等待 duration 毫秒。"""
+        return self._combat_action("必杀_action") and self.wait_ms(duration)
+
+    def long_ultimate_skill(self, duration: int = 500):
+        return self._combat_action("长按必杀_action", duration)
+
     def down_attack(self, contact: int = 0):
         """
         按下攻击
         按下攻击操作。
         :param contact: 触摸编号
         """
+        if self.context.tasker.stopping:
+            return False
         self.context.override_pipeline(
             {"按下攻击_action": {"action": {"param": {"contact": contact}}}}
         )
@@ -206,26 +170,27 @@ class CombatActions:
             return False
 
         if not elysian_realm:
-            image = self.context.tasker.controller.post_screencap().wait().get()
-            if not self.context.run_recognition("战斗逻辑-战斗中", image):
-                return False
-        return self.context.run_action(f"qte{target}")
+            return self._combat_action(f"qte{target}")
+        if self.context.tasker.stopping:
+            return False
+        result = self.context.run_action(f"qte{target}")
+        return bool(result and result.success)
 
     def lens_lock(self):
         """
         镜头锁定
         执行镜头锁定操作。
         """
-        return self.context.run_action("锁定视角_action")
+        return self._combat_action("锁定视角_action")
 
     def co_operation(self):#同时可用于触发星之环,还有个T技能乐土,乐土用来触发英桀支援()
         """
         协同者
         协同者操作。
         """
-        return self.context.run_action("协同者_action")
+        return self._combat_action("协同者_action")
 
-    def check_status(self, node: str, pipeline_override: dict = {}):
+    def check_status(self, node: str, pipeline_override=None):
         """
         检查状态
         检查指定Pipeline节点状态,返回识别结果。
@@ -234,10 +199,13 @@ class CombatActions:
         :return: 识别结果或False
         """
         try:
-            # 获取截图
+            if self.context.tasker.stopping:
+                return False
             image = self.context.tasker.controller.post_screencap().wait().get()
+            if image is None:
+                return False
             # 识别并返回结果
-            result = self.context.run_recognition(node, image, pipeline_override)
+            result = self.context.run_recognition(node, image, pipeline_override or {})
             if result and result.hit:
                 return result
             else:
@@ -253,8 +221,11 @@ class CombatActions:
         :return: bool
         """
         try:
-            # 获取截图
+            if self.context.tasker.stopping:
+                return False
             image = self.context.tasker.controller.post_screencap().wait().get()
+            if image is None:
+                return False
             # 识别并返回结果
             energy_result = self.context.run_recognition("技能_能量条", image)
             ultimate_energy_result = self.context.run_recognition(
@@ -295,13 +266,16 @@ class CombatActions:
         :return: int,血量百分比(0~100)
         """
         image = self.context.tasker.controller.post_screencap().wait().get()
+        if image is None:
+            return 0
         result = self.context.run_recognition("检查血量百分比", image)
 
         if result and result.hit and isinstance(result.best_result, OCRResult):
             result = result.best_result.text
             try:
                 current_hp, max_hp = map(int, result.split("/"))
-                # 返回int百分比血量
+                if max_hp <= 0:
+                    return 0
                 if return_percent:
                     hp_percent = int((current_hp / max_hp) * 100)
                     return min(max(hp_percent, 0), 100)
@@ -318,7 +292,7 @@ class CombatActions:
         切换当前-战斗中的角色。
         """
         switch_node = self.context.get_node_data("切换角色开关")
-        if switch_node is None or not switch_node.get("enabled", False):
+        if self.context.tasker.stopping or not switch_node or not switch_node.get("enabled"):
             print("切人逻辑开关未开启,跳过")
             return
 
@@ -333,28 +307,30 @@ class CombatActions:
                 print("没有目标可切换")
                 return
 
-        self.trigger_qte(target)
+        if not current_hp or not self.trigger_qte(target):
+            return
         print(f"切换目标: {target}")
 
-        for _ in range(100):  # 等待切换完成
-            if self.get_hp_percent(False) != current_hp:  # 切换成功
-                print(f"切换成功")
+        # 以真实时间限制重试，避免 OCR 连续漏检时重复点击数百次。
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and self.wait_ms(100):
+            observed = self.get_hp_percent(False)
+            if observed and observed != current_hp:
+                print("切换成功")
                 break
-            elif self.check_status("本关卡无法复活"):  # 弹窗无法复活
-                self.context.tasker.controller.post_click(642, 420)  # 点击确认
-                if target == 1:
-                    print("切换失败,切换到角色2")
-                    target = 2
-                    self.context.override_pipeline({"准备切换角色": {"post_delay": 2}})
-                else:
-                    self.context.override_pipeline({"准备切换角色": {"post_delay": 3}})
+            if self.check_status("本关卡无法复活"):
+                if self.context.tasker.stopping:
+                    return
+                self.context.tasker.controller.post_click(642, 420).wait()
+                target += 1
+                self.context.override_pipeline({"准备切换角色": {"post_delay": target}})
+                if target > 2:
                     print("切换失败,无法切换到角色")
                     return
-            self.trigger_qte(target)  # 尝试重新点击
-            self.attack()  # 防止发呆
-            self.attack()  # 防止发呆
-            self.attack()  # 防止发呆
-            self.attack()  # 防止发呆
-            self.attack()  # 防止发呆
-            # 打一套普攻
-        self.context.override_pipeline({"战斗逻辑-识别人物": {"enabled": True}})
+            if not self.trigger_qte(target):
+                break
+            for _ in range(5):
+                if time.monotonic() >= deadline or not self.attack():
+                    break
+        if not self.context.tasker.stopping:
+            self.context.override_pipeline({"战斗逻辑-识别人物": {"enabled": True}})

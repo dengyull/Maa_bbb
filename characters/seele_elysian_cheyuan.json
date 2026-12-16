@@ -20,7 +20,11 @@
       "cores": ["黄金的咏叹", "天慧之真言", "空梦·空集·空我·空欢", "鏖兵·鏖剪·鏖馘·鏖灭"],
       "gates": ["真我", "黄金", "天慧", "空梦", "鏖灭", "浮生", "繁星", "螺旋", "刹那", "戒律", "无限", "旭光", "救世"]
     },
-    "source": "https://www.miyoushe.com/ys/article/75653808"
+    "source": "https://www.miyoushe.com/ys/article/75653808",
+    "damage_type": "雷电",
+    "style": "澈愿非星环流持续按住普攻聚怪并触发共鸣，简并动能耗尽后让第四击自动回充，期间无需改按武器或必杀。",
+    "sources": ["https://www.miyoushe.com/ys/article/75653808", "https://news.17173.com/content/05282026/155337738.shtml", "https://rentry.org/ElysianRealm", "https://bh3.mihoyo.com/news/694/164387"],
+    "note": "此处的长按普攻需持续保持，适合专用的持续按住逻辑。"
   },
   "touch_actions": {
     "attack": [1173, 615],

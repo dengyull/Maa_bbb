@@ -1,0 +1,20 @@
+{
+  "character": "织羽梦旌",
+  "variant": "elysian_dreamweaver",
+  "profile": {
+    "requires_signet": "千念",
+    "damage_type": "物理",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "attack", "attack", "attack", "attack", "weapon", "attack", "attack", "attack", "attack"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["千念", "示梦", "型相"],
+      "cores": ["鏖斗·鏖战·鏖杀·鏖灭", "幕间剧「逆转的螺旋」", "无限的「X」", "像是繁星，闪耀着的"],
+      "gates": ["真我", "鏖灭", "螺旋", "无限", "繁星", "空梦", "救世", "浮生", "刹那", "黄金", "天慧", "旭光", "戒律"]
+    },
+    "style": "摇旗流保持常态，先放武器技召出理型之种，普攻打满四击，武器亮起时再补召唤。",
+    "sources": ["https://news.17173.com/z/bh3/content/05072023/182323668.shtml", "https://rentry.org/ElysianRealm"]
+  }
+}

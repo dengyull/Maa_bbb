@@ -45,7 +45,7 @@
         ],
         "only_rec": true,
         "expected": [
-            "[0-9]+[/7][0-9]+"
+            "[0-9GgOo]+[/／47][0-9GgOo]+"
         ],
         "pre_delay": 0,
         "post_delay": 0

@@ -1,0 +1,27 @@
+{
+  "character": "甜辣女孩",
+  "variant": "elysian_carol",
+  "profile": {
+    "requires_signet": "轰旋",
+    "damage_type": "物理",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["ultimate", "branch", "ultimate", "branch", "hold_ultimate"],
+    "interval_ms": 220,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["轰旋"],
+      "cores": ["鏖斗·鏖战·鏖杀·鏖灭", "救世者的王剑", "刹那一刀「苦夜叉」", "旭光，长明不落"],
+      "gates": ["真我", "鏖灭", "救世", "刹那", "旭光", "空梦", "浮生", "黄金", "天慧", "无限", "繁星", "螺旋", "戒律"]
+    },
+    "action_delay_ms": {
+      "ultimate": 350
+    },
+    "style": "短按必杀升空后长按攻击蓄力重击，反复空中蓄力缩短必杀冷却，能量足够时长按必杀。",
+    "sources": [
+      "https://moegirl.icu/%E5%8D%A1%E8%90%9D%E5%B0%94%C2%B7%E4%BD%A9%E7%8F%80/%E7%94%9C%E8%BE%A3%E5%A5%B3%E5%AD%A9",
+      "https://news.17173.com/z/bh3/content/11262021/151228000.shtml",
+      "https://rentry.org/ElysianRealm"
+    ]
+  }
+}

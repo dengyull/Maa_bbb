@@ -1,0 +1,22 @@
+{
+  "character": "逆命魔龙·降临！",
+  "variant": "elysian_coraliedragon",
+  "profile": {
+    "requires_signet": "狩焰",
+    "damage_type": "火焰",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "weapon", "weapon", "ultimate", "hold_ultimate"],
+    "interval_ms": 220,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["狩焰", "燎原", "焕世"],
+      "cores": ["鏖斗·鏖战·鏖杀·鏖灭", "像是繁星，闪耀着的", "救世者的王剑", "浮生茫茫，百态皆苦"],
+      "gates": ["真我", "鏖灭", "繁星", "救世", "浮生", "空梦", "螺旋", "黄金", "刹那", "天慧", "无限", "旭光", "戒律"]
+    },
+    "hold_ultimate_ms": 2750,
+    "style": "非星环流先用武器聚怪，饮焰三层时点必杀并按住必杀键强化喷吐，结束后用武器接龙爪盛放叠回三层。",
+    "sources": ["https://news.17173.com/content/07252025/220910613.shtml", "https://forum.gamer.com.tw/C.php?bsn=31066&gothis=142046&page=1&snA=22342", "https://rentry.org/ElysianRealm"],
+    "note": "桌面特殊键按必杀键处理，按住直到喷吐结束，开局饮焰已满时第一击武器后即可开大。"
+  }
+}

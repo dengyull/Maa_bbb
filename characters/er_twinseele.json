@@ -1,0 +1,20 @@
+{
+  "character": "彼岸双生",
+  "variant": "elysian_twinseele",
+  "profile": {
+    "requires_signet": "虚实",
+    "damage_type": "物理",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["ultimate", "branch", "dodge", "branch", "dodge", "branch"],
+    "interval_ms": 220,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["虚实", "并蒂", "表里"],
+      "cores": ["刹那一刀「苦夜叉」", "鏖斗·鏖战·鏖杀·鏖灭", "救世者的王剑", "浮生茫茫，百态皆苦"],
+      "gates": ["真我", "刹那", "鏖灭", "救世", "浮生", "黄金", "天慧", "无限", "空梦", "繁星", "旭光", "螺旋", "戒律"]
+    },
+    "style": "必杀切换人格后打蓄力，向敌人闪避穿过目标回满动能，再蓄力引爆标记，必杀可用时重开。",
+    "sources": ["https://game.xiaomi.com/viewpoint/1457661188_1761405413441_13", "https://rentry.org/ElysianRealm"]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "character": "粉色妖精小姐♪",
+  "variant": "elysian_elysia",
+  "profile": {
+    "requires_signet": "至纯",
+    "damage_type": "物理",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["ultimate", "weapon", "branch", "weapon", "branch", "weapon", "branch"],
+    "interval_ms": 220,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["至纯", "至高"],
+      "cores": ["幕间剧「逆转的螺旋」", "汝，当为戒律所佑", "像是繁星，闪耀着的", "天慧之真言"],
+      "gates": ["真我", "螺旋", "戒律", "繁星", "天慧", "鏖灭", "救世", "浮生", "刹那", "黄金", "无限", "空梦", "旭光"]
+    },
+    "style": "开必杀展开无瑕穹顶，在结界内轮流使用武器技和蓄力射击，用武器主动补回爱恋。",
+    "sources": ["https://www.taptap.cn/moment/179300622753861530", "https://game.xiaomi.com/viewpoint/1401771559_1645257391799_13", "https://rentry.org/ElysianRealm"]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "character": "奇迹☆魔法少女",
+  "variant": "elysian_sirin",
+  "profile": {
+    "requires_signet": "焕烁",
+    "damage_type": "火焰",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["dodge", "branch", "weapon", "branch", "weapon", "branch", "weapon"],
+    "interval_ms": 220,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["焕烁", "心焰", "星隙"],
+      "cores": ["鏖斗·鏖战·鏖杀·鏖灭", "刹那一刀「苦夜叉」", "像是繁星，闪耀着的", "幕间剧「逆转的螺旋」"],
+      "gates": ["真我", "鏖灭", "刹那", "繁星", "螺旋", "空梦", "救世", "浮生", "黄金", "天慧", "无限", "旭光", "戒律"]
+    },
+    "action_delay_ms": {
+      "branch": 400
+    },
+    "style": "闪避补充坚定星星，蓄力剪裁后用武器技拼合，心焰触发回能后再打下一次蓄力。",
+    "sources": ["https://game.xiaomi.com/viewpoint/1190871803_1693064113416_13", "https://www.9game.cn/bhxy3/8607833.html", "https://rentry.org/ElysianRealm"]
+  }
+}

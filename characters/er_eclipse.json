@@ -1,0 +1,27 @@
+{
+  "character": "真红骑士·月蚀",
+  "variant": "elysian_eclipse",
+  "profile": {
+    "requires_signet": "焱锐",
+    "damage_type": "火焰",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["attack", "attack", "branch", "ultimate", "branch", "ultimate"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["焱锐", "炽意", "燎照"],
+      "cores": ["鏖斗·鏖战·鏖杀·鏖灭", "救世者的王剑", "天慧之真言", "空梦·空集·空我·空欢"],
+      "gates": ["真我", "鏖灭", "救世", "天慧", "空梦", "繁星", "浮生", "刹那", "黄金", "无限", "旭光", "螺旋", "戒律"]
+    },
+    "action_delay_ms": {
+      "ultimate": 690
+    },
+    "style": "非过热时用蓄力十字斩聚怪，进入过热后释放必杀，能量不足时先打普攻，取得救世后可先开必杀再蓄力。",
+    "sources": [
+      "https://m.ali213.net/news/gl2211/948713.html",
+      "https://moegirl.uk/index.php?title=%E6%97%A0%E9%87%8F%E5%A1%94%E5%A7%AC%E5%AD%90%28%E5%B4%A9%E5%9D%8F3%29%2F%E7%9C%9F%E7%BA%A2%E9%AA%91%E5%A3%AB%C2%B7%E6%9C%88%E8%9A%80&variant=zh",
+      "https://rentry.org/ElysianRealm"
+    ]
+  }
+}

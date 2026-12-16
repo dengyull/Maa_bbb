@@ -20,7 +20,16 @@
       "cores": ["黄金的咏叹", "像是繁星，闪耀着的", "浮生茫茫，百态皆苦", "空梦·空集·空我·空欢"],
       "gates": ["真我", "黄金", "繁星", "浮生", "空梦", "鏖灭", "螺旋", "刹那", "戒律", "天慧", "无限", "旭光", "救世"]
     },
-    "source": "https://www.miyoushe.com/ys/article/78369456"
+    "source": "https://www.miyoushe.com/ys/article/78369456",
+    "damage_type": "火焰",
+    "style": "非星环流开场施放助战后不断点武器，助战可用时续放，能量充足可穿插必杀。",
+    "sources": [
+      "https://www.miyoushe.com/ys/article/78369456",
+      "https://www.sina.cn/news/detail/5361119181145434.html",
+      "https://apps.apple.com/cn/app/%E5%B4%A9%E5%9D%8F3/id1143402987?platform=vision",
+      "https://rentry.org/ElysianRealm"
+    ],
+    "note": "专属先后和通用门按 9.1 月光中心方案，另一种纯武器路线先补谛观、优先螺旋和刹那。"
   },
   "touch_actions": {
     "attack": [1173, 615],

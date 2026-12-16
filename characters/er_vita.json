@@ -1,0 +1,22 @@
+{
+  "character": "孑遗千星",
+  "variant": "elysian_vita",
+  "profile": {
+    "requires_signet": "千星",
+    "damage_type": "雷电",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "attack", "attack", "branch"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["千星", "萌愿"],
+      "cores": ["黄金的咏叹", "天慧之真言", "像是繁星，闪耀着的", "空梦·空集·空我·空欢"],
+      "gates": ["真我", "黄金", "天慧", "繁星", "空梦", "浮生", "戒律", "救世", "刹那", "鏖灭", "无限", "旭光", "螺旋"]
+    },
+    "entry": ["ultimate"],
+    "style": "开场点按必杀进入震星形态，随后反复用武器衔接普攻第三和第四击，第四击完成且动能满时长按普攻释放分支。",
+    "sources": ["https://news.17173.com/content/09212024/230608772.shtml", "https://rentry.org/ElysianRealm"],
+    "note": "按原版非星环玩法整理，必杀只用于起手切形态，未混入新武器的星环招式。"
+  }
+}

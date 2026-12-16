@@ -1,6 +1,6 @@
 {
     "乐土战前-同步配置": {
-        "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"enabled": false}}}
+        "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"enabled": true, "last_two": true}}}
     },
     "乐土战前-勾选检测": {
         "recognition": {"type": "TemplateMatch", "param": {"template": ["周常/往世乐土/增益选择/已选中.png"]}}
@@ -28,6 +28,15 @@
         "action": "StopTask",
         "focus": {"Node.Action.Starting": "战前增益未与配置一致，保留现场并停止本任务"}
     },
+    "乐土关内-入口配置": {
+        "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"stage_only": false}}}
+    },
+    "乐土关内-试跑配置": {
+        "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"trial": false}}}
+    },
+    "乐土关内-装甲选择": {
+        "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": ""}}}
+    },
     "乐土关内-角色配置": {
         "enabled": false,
         "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "窈窕谍影", "variant": "elysian_huashang"}}}
@@ -37,6 +46,9 @@
     },
     "乐土关内-刻印配置": {
         "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"custom": false}}}
+    },
+    "乐土关内-刻印名称配置": {
+        "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"signet_priority": ""}}}
     },
     "乐土关内-选门配置": {
         "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"custom": false}}}
@@ -49,7 +61,7 @@
         "recognition": {"type": "Custom", "param": {"custom_recognition": "ElysianInStage"}},
         "action": {"type": "Custom", "param": {"custom_action": "ElysianStage"}},
         "focus": {
-            "Node.Action.Starting": "第一层已进入，关内自动流程接管",
+            "Node.Action.Starting": "已识别当前挑战，接管乐土关内流程",
             "Node.Action.Succeeded": "关内通关结算完成，继续领取周常奖励",
             "Node.Action.Failed": "关内流程未完成，已保留现场及运行记录"
         },

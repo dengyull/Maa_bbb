@@ -1,0 +1,24 @@
+{
+  "character": "理之律者",
+  "variant": "elysian_reason",
+  "profile": {
+    "requires_signet": "智识",
+    "damage_type": "冰冻",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "ultimate", "branch", "hold_weapon", "branch", "hold_weapon", "branch", "attack", "attack", "attack"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["智识", "真理", "灵感"],
+      "cores": ["救世者的孤影", "刹那一刀「苦夜叉」", "天慧之真言", "鏖斗·鏖战·鏖杀·鏖灭"],
+      "gates": ["真我", "救世", "刹那", "天慧", "鏖灭", "空梦", "浮生", "黄金", "无限", "繁星", "旭光", "螺旋", "戒律"]
+    },
+    "branch_hold_ms": 700,
+    "hold_weapon_ms": 800,
+    "equipment_note": "按伊甸之星·世界的骑乘和补能方式设计。",
+    "style": "地面用武器主动聚怪回能，开必杀骑乘后蓄力，长按武器技补满构造能量便再次蓄力，离开骑乘后用普攻补能。",
+    "sources": ["https://game.xiaomi.com/viewpoint/1190871803_1665586416932_13", "https://baike.mihoyo.com/bh3/wiki/content/2765/detail", "https://rentry.org/ElysianRealm"],
+    "note": "按装备「伊甸之星·世界」的骑乘循环编排，其他武器的回能节奏不同。"
+  }
+}

@@ -20,7 +20,10 @@
       "cores": ["幕间剧「逆转的螺旋」", "天慧之真言", "刹那一刀「苦夜叉」", "空梦·空集·空我·空欢"],
       "gates": ["真我", "螺旋", "天慧", "刹那", "空梦", "鏖灭", "黄金", "繁星", "旭光", "浮生", "戒律", "无限", "救世"]
     },
-    "source": "https://www.miyoushe.com/ys/article/48614329"
+    "source": "https://www.miyoushe.com/ys/article/48614329",
+    "damage_type": "火焰",
+    "style": "非星环起武流用二段跳回动能，落地前连续点武器触发强化攻击与分支，结束后再跳，不插入必杀。",
+    "sources": ["https://www.miyoushe.com/ys/article/48614329", "https://game.xiaomi.com/viewpoint/16515215_1707225938758_13", "https://rentry.org/ElysianRealm"]
   },
   "touch_actions": {
     "attack": [1173, 615],

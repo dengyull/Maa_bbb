@@ -10,6 +10,7 @@ MoveInput.walk 返回 False，调用方继续走原来的摇杆逻辑，安卓�
 注意顺序：必须先松开方向键再结束这一小步，否则角色会一直走下去。
 """
 import time
+from . import DesktopInput
 
 HOLD_NODE = "桌面-按住{key}"
 RELEASE_NODE = "桌面-松开{key}"
@@ -30,8 +31,9 @@ def _node(context, name):
 
 
 def available(context):
-    """只有桌面端资源包才注册 WASD 节点；安卓端返回 False。"""
-    return all(_node(context, HOLD_NODE.format(key=key)) for key in ARROWS)
+    """桌面端必须同时提供按下和松开节点。"""
+    return all(_node(context, node.format(key=key))
+               for key in ARROWS for node in (HOLD_NODE, RELEASE_NODE))
 
 
 def keys_for(dx, dy):
@@ -51,51 +53,82 @@ def keys_for(dx, dy):
     return []
 
 
-def _hold(context, key):
-    try:
-        result = context.run_action(HOLD_NODE.format(key=key))
-    except Exception as exc:
-        print(f"MoveInput: 按下 {key} 失败：{exc}", flush=True)
-        return False
-    return bool(result and getattr(result, "success", True))
+def _key_codes(node):
+    """兼容 key 单值、数组以及简写节点。直接松键时不能写死默认键码。"""
+    if not isinstance(node, dict):
+        return []
+    action = node.get("action")
+    params = action.get("param", {}) if isinstance(action, dict) else node
+    value = params.get("key")
+    if isinstance(value, int):
+        return [value]
+    return value if isinstance(value, list) else []
 
 
-def _release(context, key):
+def _release(context, key, codes):
     try:
-        context.run_action(RELEASE_NODE.format(key=key))
+        result = context.run_action(RELEASE_NODE.format(key=key))
+        if result and getattr(result, "success", True):
+            return True
     except Exception as exc:
         print(f"MoveInput: 松开 {key} 失败：{exc}", flush=True)
+    # 框架停止时可能拒绝执行 KeyUp 节点，按本步按下时读取的原键码兜底。
+    released = bool(codes)
+    for code in reversed(codes):
+        try:
+            if not context.tasker.controller.post_key_up(code).wait().succeeded:
+                released = False
+        except Exception:
+            released = False
+    return released
 
 
 def release_all(context):
     """兜底：异常/停止时把四个方向键都松开，避免角色一直走。"""
+    released = True
     for key in ARROWS:
-        _release(context, key)
+        codes = _key_codes(_node(context, HOLD_NODE.format(key=key)))
+        if not _release(context, key, codes):
+            released = False
+    return released
 
 
 def walk(context, dx=0, duration=.6, dy=-76, stop_event=None):
-    """按 WASD 走一小步；返回 False 表示当前不是桌面端，调用方应走摇杆逻辑。"""
-    if not available(context):
-        return False
+    """只有未注册桌面节点时返回 False，桌面输入故障不得回退触屏。"""
     keys = keys_for(int(dx), int(dy))
+    # 只检查这一步实际用到的方向。两边都缺失时再区分安卓与残缺的桌面配置。
+    key = keys[0] if keys else "W"
+    down = _node(context, HOLD_NODE.format(key=key))
+    up = _node(context, RELEASE_NODE.format(key=key))
+    if not down and not up and not DesktopInput.available(context) and not any(
+            _node(context, node.format(key=other))
+            for other in ARROWS if other != key for node in (HOLD_NODE, RELEASE_NODE)):
+        return False
     if not keys:
-        return True                 # 死区内：本步不动，但不能回退去拖摇杆
+        return True
+    if not down or not up:
+        raise RuntimeError(f"缺少桌面移动节点：{(HOLD_NODE if not down else RELEASE_NODE).format(key=key)}")
+    codes = _key_codes(down)
+    up_codes = _key_codes(up)
+    if codes and up_codes and codes != up_codes:
+        raise RuntimeError(f"桌面移动 {key} 的按下和松开键码不一致")
+
+    def stopped():
+        return ((stop_event is not None and stop_event.is_set())
+                or getattr(getattr(context, "tasker", None), "stopping", False))
+
+    if stopped():
+        return True
     step = min(MAX_DURATION, max(MIN_DURATION, float(duration) * DURATION_SCALE))
-    pressed = []
     try:
-        # 先松开四个方向键：极端情况下（上一步异常退出）残留的按下会让这一步变成双键斜走。
-        for key in ARROWS:
-            if key not in keys:
-                _release(context, key)
-        for key in keys:
-            if _hold(context, key):
-                pressed.append(key)
+        result = context.run_action(HOLD_NODE.format(key=key))
+        if not result or not getattr(result, "success", True):
+            raise RuntimeError(f"桌面移动按下 {key} 失败")
         end = time.monotonic() + step
-        while time.monotonic() < end:
-            if stop_event is not None and stop_event.is_set():
-                break
+        while time.monotonic() < end and not stopped():
             time.sleep(.02)
         return True
     finally:
-        for key in pressed:
-            _release(context, key)
+        # 按下回执失败时设备可能已收到了输入。每步只释放本键，不额外松开其余三个键。
+        if not _release(context, key, codes):
+            raise RuntimeError(f"桌面移动未能松开 {key}")

@@ -1,0 +1,114 @@
+"""回放 1280×720 乐土关内接管识别，不连接控制器或游戏。"""
+from contextlib import redirect_stdout
+from io import StringIO
+from types import SimpleNamespace
+import unittest
+
+from agent.custom.action.ElysianIntegration import ElysianInStage
+
+
+def line(text, x, y, width=100):
+    return SimpleNamespace(text=text, box=[x, y, width, 20])
+
+
+class HandoverTests(unittest.TestCase):
+    def analyze(self, *rows, health=False):
+        image = object()
+
+        def recognize(node, frame):
+            self.assertIs(frame, image)
+            if node == "乐土自动-OCR":
+                return SimpleNamespace(hit=bool(rows), all_results=rows)
+            return SimpleNamespace(hit=node == "角色战斗-生命HUD" and health)
+
+        # 回调会将异常转成未命中，反例必须能区分真正的拒绝和实现错误。
+        output = StringIO()
+        with redirect_stdout(output):
+            result = ElysianInStage().analyze(
+                SimpleNamespace(run_recognition=recognize), SimpleNamespace(image=image))
+        self.assertNotIn("识别失败", output.getvalue())
+        return result
+
+    def test_shop_tabs_with_buy_button_or_currency_and_offer(self):
+        tabs = [line("购买刻印", 60, 112), line("升级刻印", 60, 190)]
+        button = line("购买刻印", 1100, 650)
+        coins = line("1187", 1180, 44, 60)
+        offer = [line("黄金的咏叹", 582, 164), line("普通", 1150, 164), line("250", 1150, 223)]
+        self.assertIsNotNone(self.analyze(*tabs, button))
+        self.assertIsNotNone(self.analyze(*tabs, coins, *offer))
+        for partial in (tabs, [*tabs, coins], [*tabs, *offer], [button, coins, *offer]):
+            with self.subTest(partial=partial):
+                self.assertIsNone(self.analyze(*partial))
+
+    def test_exclusive_and_ordinary_choices_without_floor_counter(self):
+        self.assertIsNotNone(self.analyze(
+            line("「真我」的刻印", 520, 95), line("「初念」的祝福+", 645, 197),
+            line("专属", 1180, 195), line("选择刻印", 1097, 656)))
+        self.assertIsNotNone(self.analyze(
+            line("请选择英桀的刻印", 520, 146), line("红色的，热热的", 640, 200),
+            line("普通", 1180, 195), line("当前刻印", 805, 650)))
+
+    def test_retry_layer_must_be_separate_from_settlement(self):
+        score = line("挑战得分", 786, 361)
+        retry = line("重新挑战本层", 789, 647, 188)
+        settle = line("直接结算", 1068, 645, 126)
+        self.assertIsNotNone(self.analyze(score, retry, settle))
+        self.assertIsNone(self.analyze(score, line("重新挑战本层直接结算", 789, 647)))
+        self.assertIsNone(self.analyze(score, settle))
+        self.assertIsNone(self.analyze(score, retry, settle, line("是否放弃并结算", 550, 322)))
+
+    def test_pause_menu(self):
+        self.assertIsNotNone(self.analyze(
+            line("往世乐土", 50, 110), line("战况报告", 50, 220), line("状态列表", 50, 330)))
+
+    def test_modal_takes_precedence_over_pause_or_signet_background(self):
+        for modal in ("当前挑战进度", "直接结算继续挑战", "是否放弃并结算", "到达层数挑战积分"):
+            with self.subTest(modal=modal):
+                self.assertIsNone(self.analyze(
+                    line("往世乐土", 50, 110), line("战况报告", 50, 220), line("状态列表", 50, 330),
+                    line("真我的刻印", 500, 95), line(modal, 560, 440)))
+
+    def test_owned_signet_list(self):
+        self.assertIsNotNone(self.analyze(
+            line("刻印列表", 570, 20), line("「真我」的刻印", 50, 90),
+            line("「初念」的祝福+", 205, 138)))
+        self.assertIsNone(self.analyze(line("刻印列表", 570, 20)))
+
+    def test_anchor_panel_with_and_without_a_floor_counter(self):
+        header = line("请选择下一层（挑战奖励层）传送锚点", 445, 70, 390)
+        cards = [line("「黄金」", 295, 200), line("「空梦」", 585, 200), line("「真我」", 885, 200)]
+        self.assertIsNotNone(self.analyze(line("第1层", 140, 25), header))
+        self.assertIsNotNone(self.analyze(header, *cards))
+
+    def test_battle_ended_health_missing_but_stage_and_score_visible(self):
+        stage = line("抵达层数-15/17", 94, 10)
+        self.assertIsNotNone(self.analyze(stage, line("得分：15000", 24, 87)))
+        self.assertIsNotNone(self.analyze(stage, line("得分", 24, 85, 45), line("15000", 78, 87)))
+        self.assertIsNone(self.analyze(stage))
+        self.assertIsNone(self.analyze(stage, line("得分：15000", 960, 225)))
+        self.assertIsNone(self.analyze(stage, line("600/600", 1005, 478)))
+
+    def test_reduced_stage_with_health(self):
+        stage = line("抵达层数-减负层", 45, 30)
+        self.assertIsNotNone(self.analyze(stage, health=True))
+        self.assertIsNotNone(self.analyze(stage, line("4144/5848", 361, 637)))
+
+    def test_unrelated_scenes_and_incomplete_ocr(self):
+        for scene, rows in (
+            ("其他商店", [line("乐土商店", 56, 90), line("购买", 1100, 650),
+                          line("500", 1160, 30), line("时序通行证", 600, 165)]),
+            ("其他战斗", [line("敌人波次1/3", 93, 30), line("4144/5848", 361, 637)]),
+            ("仅有战斗得分", [line("得分：15000", 24, 87), line("4144/5848", 361, 637)]),
+            ("准备页", [line("出战位", 170, 150), line("支援位", 750, 140),
+                        line("真我·人之律者", 350, 540), line("开始战斗", 1050, 650)]),
+            ("战前增益", [line("请选择增益效果", 480, 105), line("深层序列", 1060, 45)]),
+            ("登录页", [line("点击进入", 595, 636), line("账号登录", 580, 296)]),
+            ("普通单字", [line("刻", 555, 185)]),
+            ("空白", []),
+        ):
+            with self.subTest(scene=scene):
+                self.assertIsNone(self.analyze(*rows))
+
+
+if __name__ == "__main__":
+    unittest.main()

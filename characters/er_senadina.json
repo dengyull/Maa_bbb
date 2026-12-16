@@ -1,0 +1,21 @@
+{
+  "character": "深空定锚·曙光",
+  "variant": "elysian_senadina",
+  "profile": {
+    "requires_signet": "启曙",
+    "damage_type": "雷电",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["dodge", "attack", "weapon", "attack", "weapon", "weapon"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["启曙", "星驱", "余巧"],
+      "cores": ["幕间剧「逆转的螺旋」", "天慧之真言", "像是繁星，闪耀着的", "空梦·空集·空我·空欢"],
+      "gates": ["真我", "螺旋", "天慧", "繁星", "空梦", "救世", "浮生", "刹那", "鏖灭", "黄金", "无限", "旭光", "戒律"]
+    },
+    "style": "非星环流先闪避解除过热，交替点普攻和武器，武器键高亮时连点打出晴空霹雳，蓝条期间可穿插必杀。",
+    "sources": ["https://www.taptap.cn/moment/506241379068807158", "https://rentry.org/ElysianRealm"],
+    "note": "采用常规环境双专属路线，保留一次闪避解除过热。"
+  }
+}

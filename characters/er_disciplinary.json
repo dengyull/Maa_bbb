@@ -1,0 +1,20 @@
+{
+  "character": "戒律·深罪之槛",
+  "variant": "elysian_disciplinary",
+  "profile": {
+    "requires_signet": "诫喻",
+    "damage_type": "雷电",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "attack", "attack", "attack", "attack", "attack", "branch", "ultimate"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["诫喻", "垂佑", "容受"],
+      "cores": ["无限的「X」", "像是繁星，闪耀着的", "刹那一刀「苦夜叉」", "汝，当为戒律所佑"],
+      "gates": ["真我", "无限", "繁星", "刹那", "戒律", "黄金", "救世", "浮生", "鏖灭", "天慧", "空梦", "旭光", "螺旋"]
+    },
+    "style": "武器技触发协同攻击后用普攻积攒动能，动能满后长按普攻打分支，能量足够时用必杀收尾。",
+    "sources": ["https://game.xiaomi.com/viewpoint/1190871803_1653402732738_13", "https://rentry.org/ElysianRealm"]
+  }
+}

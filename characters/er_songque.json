@@ -1,0 +1,21 @@
+{
+  "character": "瞒天乐游·曙影",
+  "variant": "elysian_songque",
+  "profile": {
+    "requires_signet": "摄召",
+    "damage_type": "物理",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["attack", "attack", "attack", "attack", "weapon", "branch"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["摄召", "重罗", "灵兆"],
+      "cores": ["幕间剧「逆转的螺旋」", "浮生茫茫，百态皆苦", "无限的「X」", "鏖斗·鏖战·鏖杀·鏖灭"],
+      "gates": ["真我", "螺旋", "浮生", "无限", "鏖灭", "空梦", "救世", "刹那", "黄金", "天慧", "繁星", "旭光", "戒律"]
+    },
+    "style": "非星环流连点普攻积攒奇思，动能满后点武器再长按普攻，分支动作完整结束后回到普攻。",
+    "sources": ["https://freewechat.com/a/MzI1MTcwNTI0OA%3D%3D/2247632369/1", "https://rentry.org/ElysianRealm"],
+    "note": "专武会改变动能上限，实际以动能条为准。"
+  }
+}

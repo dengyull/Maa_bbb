@@ -5,15 +5,18 @@
             "default_check": false,
             "label": "往世乐土",
             "entry": "往世乐土-开始任务层",
-            "description": "有上次未完成的进度会直接结算<br/>旧版本更新后务必重新选择一遍角色流派！！！<br/>现已完成桌面端与安卓端双端适配！欢迎踊跃测试报障。<br/>当前适配角色持续扩充中，沿用游戏中的角色、装备、难度和助战。17 层完成后任选英桀门进入并退出结算，继续领取周常奖励。只需勾选本任务，无需另勾自动战斗。",
+            "description": "可从关内接管，也可从舰桥或乐土大厅出发。中途接管时只勾选本任务，选择与当前队伍匹配的角色和流派。未确认继续挑战入口时保留本局进度。<br/>沿用游戏中的角色、装备、难度和助战。17 层完成后任选英桀门进入并退出结算，继续领取周常奖励。",
             "group": [
                 "周常"
             ],
             "option": [
+                "往世乐土-接管方式",
+                "往世乐土-试跑范围",
                 "往世乐土-关内角色",
                 "往世乐土-关内流派",
                 "往世乐土-战前增益选择",
                 "往世乐土-真我刻印自选",
+                "往世乐土-刻印名称优先级",
                 "往世乐土-商店处理策略",
                 "往世乐土-商店处理策略-安卓",
                 "往世乐土-刻印优先级自选",
@@ -23,6 +26,59 @@
         }
     ],
     "option": {
+        "往世乐土-接管方式": {
+            "controller": [
+                "桌面端",
+                "安卓端"
+            ],
+            "label": "接管方式",
+            "type": "select",
+            "default_case": "自动识别",
+            "description": "自动识别会优先接管当前挑战，未在关内时按正常流程进入乐土。选择「仅接管当前局」后，无法确认当前挑战就停止，不会启动新局。",
+            "cases": [
+                {
+                    "name": "自动识别",
+                    "pipeline_override": {
+                        "乐土关内-入口配置": {
+                            "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"stage_only": false}}}
+                        }
+                    }
+                },
+                {
+                    "name": "仅接管当前局",
+                    "pipeline_override": {
+                        "乐土关内-入口配置": {
+                            "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"stage_only": true}}}
+                        }
+                    }
+                }
+            ]
+        },
+        "往世乐土-试跑范围": {
+            "controller": ["桌面端", "安卓端"],
+            "label": "试跑范围",
+            "type": "select",
+            "default_case": "完整流程",
+            "description": "请先在游戏中用对应装甲进入普通战斗。试跑只接管当前关内画面，前三层后优先找首家商店，最远到第 9 层。打开商店即停，不购买、不结算、不领奖。",
+            "cases": [
+                {
+                    "name": "完整流程",
+                    "pipeline_override": {
+                        "乐土关内-试跑配置": {
+                            "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"trial": false}}}
+                        }
+                    }
+                },
+                {
+                    "name": "前三层后首店即停",
+                    "pipeline_override": {
+                        "乐土关内-试跑配置": {
+                            "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"trial": true}}}
+                        }
+                    }
+                }
+            ]
+        },
         "往世乐土-禁用刻印": {
             "controller": [
                 "桌面端",
@@ -75,66 +131,78 @@
                 "安卓端"
             ],
             "label": "战斗角色",
-            "description": "选择角色出招表。不会替你更换游戏中的角色，进入乐土后战斗前会核对角色。",
+            "description": "按装甲强化列表选出战角色。菜单名后的刻印为推荐顺序。游戏内需先选好角色和装备。",
             "type": "select",
             "default_case": "窈窕谍影",
             "cases": [
-                {
-                    "name": "窈窕谍影",
-                    "pipeline_override": {
-                        "乐土关内-角色配置": {
-                            "enabled": true
-                        }
-                    }
-                },
-                {
-                    "name": "浮生·渡尘之羽",
-                    "pipeline_override": {
-                        "乐土关内-角色配置": {
-                            "enabled": true
-                        }
-                    }
-                },
-                {
-                    "name": "时序之律者",
-                    "pipeline_override": {
-                        "乐土关内-角色配置": {
-                            "enabled": true
-                        }
-                    }
-                },
-                {
-                    "name": "天命难逃",
-                    "pipeline_override": {
-                        "乐土关内-角色配置": {
-                            "enabled": true
-                        }
-                    }
-                },
-                {
-                    "name": "愈生佑翎",
-                    "pipeline_override": {
-                        "乐土关内-角色配置": {
-                            "enabled": true
-                        }
-                    }
-                },
-                {
-                    "name": "真我·人之律者",
-                    "pipeline_override": {
-                        "乐土关内-角色配置": {
-                            "enabled": true
-                        }
-                    }
-                },
-                {
-                    "name": "女武神·重机",
-                    "pipeline_override": {
-                        "乐土关内-角色配置": {
-                            "enabled": true
-                        }
-                    }
-                }
+                {"name": "时序之律者", "label": "时序之律者 · 遍历+应时", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "时序之律者"}}}}}},
+                {"name": "薪炎之律者", "label": "薪炎之律者 · 热流+星火", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "薪炎之律者"}}}}}},
+                {"name": "雷之律者", "label": "雷之律者 · 绝影+胧月", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "雷之律者"}}}}}},
+                {"name": "理之律者", "label": "理之律者 · 智识+真理", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "理之律者"}}}}}},
+                {"name": "彼岸双生", "label": "彼岸双生 · 虚实+并蒂", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "彼岸双生"}}}}}},
+                {"name": "粉色妖精小姐♪", "label": "粉色妖精小姐♪ · 至纯+至高", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "粉色妖精小姐♪"}}}}}},
+                {"name": "辉骑士·月魄", "label": "辉骑士·月魄 · 王翼+英魂", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "辉骑士·月魄"}}}}}},
+                {"name": "魇夜星渊", "label": "魇夜星渊 · 无温+渊视", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "魇夜星渊"}}}}}},
+                {"name": "无限·噬界之蛇", "label": "无限·噬界之蛇 · 袭暗+登神", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "无限·噬界之蛇"}}}}}},
+                {"name": "午夜苦艾", "label": "午夜苦艾 · 危雾+无矢", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "午夜苦艾"}}}}}},
+                {"name": "处刑装·紫苑", "label": "处刑装·紫苑 · 逐恶+刑谴", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "处刑装·紫苑"}}}}}},
+                {"name": "识之律者", "label": "识之律者 · 席胜+黑羽", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "识之律者"}}}}}},
+                {"name": "甜辣女孩", "label": "甜辣女孩 · 轰旋", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "甜辣女孩"}}}}}},
+                {"name": "次生银翼", "label": "次生银翼 · 灰隼+幻翎", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "次生银翼"}}}}}},
+                {"name": "不灭星锚", "label": "不灭星锚 · 群星+长烁", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "不灭星锚"}}}}}},
+                {"name": "天元骑英", "label": "天元骑英 · 启征+渊咏", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "天元骑英"}}}}}},
+                {"name": "缭乱星棘", "label": "缭乱星棘 · 锋燎+煌阵", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "缭乱星棘"}}}}}},
+                {"name": "失落迷迭", "label": "失落迷迭 · 幻夜+魔女", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "失落迷迭"}}}}}},
+                {"name": "空梦·掠集之兽", "label": "空梦·掠集之兽 · 猫眼+隐爪", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "空梦·掠集之兽"}}}}}},
+                {"name": "戒律·深罪之槛", "label": "戒律·深罪之槛 · 诫喻+垂佑", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "戒律·深罪之槛"}}}}}},
+                {"name": "黄金·璀耀之歌", "label": "黄金·璀耀之歌 · 咏叙+交响", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "黄金·璀耀之歌"}}}}}},
+                {"name": "樱桃炸弹", "label": "樱桃炸弹 · 寂静+调和", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "樱桃炸弹"}}}}}},
+                {"name": "繁星·绘世之卷", "label": "繁星·绘世之卷 · 溪林+星夜", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "繁星·绘世之卷"}}}}}},
+                {"name": "御神装·勿忘", "label": "御神装·勿忘 · 缭乱+雪风", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "御神装·勿忘"}}}}}},
+                {"name": "螺旋·愚戏之匣", "label": "螺旋·愚戏之匣 · 奇术+伪饰", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "螺旋·愚戏之匣"}}}}}},
+                {"name": "真我·人之律者", "label": "真我·人之律者 · 初念+初见", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "真我·人之律者"}}}}}},
+                {"name": "空之律者", "label": "空之律者 · 内能+空棘", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "空之律者"}}}}}},
+                {"name": "玉骑士·月痕", "label": "玉骑士·月痕 · 长铗+行云", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "玉骑士·月痕"}}}}}},
+                {"name": "真红骑士·月蚀", "label": "真红骑士·月蚀 · 焱锐+炽意", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "真红骑士·月蚀"}}}}}},
+                {"name": "时帆旅人", "label": "时帆旅人 · 迭联+时晶", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "时帆旅人"}}}}}},
+                {"name": "真理之律者", "label": "真理之律者 · 创构+延拓", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "真理之律者"}}}}}},
+                {"name": "第六夜想曲", "label": "第六夜想曲 · 夜潮+终曲", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "第六夜想曲"}}}}}},
+                {"name": "始源之律者", "label": "始源之律者 · 断灭+雷殛", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "始源之律者"}}}}}},
+                {"name": "终焉之律者", "label": "终焉之律者 · 时隙+终月", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "终焉之律者"}}}}}},
+                {"name": "影骑士·月轮", "label": "影骑士·月轮 · 月食+诸势", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "影骑士·月轮"}}}}}},
+                {"name": "女武神·热砂", "label": "女武神·热砂 · 娑影+辉彩", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "女武神·热砂"}}}}}},
+                {"name": "织羽梦旌", "label": "织羽梦旌 · 千念+示梦", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "织羽梦旌"}}}}}},
+                {"name": "终末协理0017", "label": "终末协理0017 · 导源+递归", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "终末协理0017"}}}}}},
+                {"name": "糖露星霜", "label": "糖露星霜 · 轮舞+星途", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "糖露星霜"}}}}}},
+                {"name": "死生之律者", "label": "死生之律者 · 安愈", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "死生之律者"}}}}}},
+                {"name": "奇迹☆魔法少女", "label": "奇迹☆魔法少女 · 焕烁+心焰", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "奇迹☆魔法少女"}}}}}},
+                {"name": "月下誓约·予爱以心", "label": "月下誓约·予爱以心 · 诀脉+长拥", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "月下誓约·予爱以心"}}}}}},
+                {"name": "天行·绘星之卷", "label": "天行·绘星之卷 · 耀驰+泊锚", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "天行·绘星之卷"}}}}}},
+                {"name": "浮生·渡尘之羽", "label": "浮生·渡尘之羽 · 极诣+玄迹", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "浮生·渡尘之羽"}}}}}},
+                {"name": "深空定锚·曙光", "label": "深空定锚·曙光 · 启曙+星驱", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "深空定锚·曙光"}}}}}},
+                {"name": "女武神·重机", "label": "女武神·重机 · 底火+修能", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "女武神·重机"}}}}}},
+                {"name": "女武神·巡矢", "label": "女武神·巡矢 · 烁电+设变", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "女武神·巡矢"}}}}}},
+                {"name": "享乐狂宴·邀影", "label": "享乐狂宴·邀影 · 飨宴+金杯", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "享乐狂宴·邀影"}}}}}},
+                {"name": "破弃孤光·逐影", "label": "破弃孤光·逐影 · 煜火+焱炎", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "破弃孤光·逐影"}}}}}},
+                {"name": "瞒天乐游·曙影", "label": "瞒天乐游·曙影 · 摄召+重罗", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "瞒天乐游·曙影"}}}}}},
+                {"name": "天命难逃", "label": "天命难逃 · 周六+周日", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "天命难逃"}}}}}},
+                {"name": "孑遗千星", "label": "孑遗千星 · 千星+萌愿", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "孑遗千星"}}}}}},
+                {"name": "诡戏千役「友情出演！」", "label": "诡戏千役「友情出演！」 · 璨火+千面", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "诡戏千役「友情出演！」"}}}}}},
+                {"name": "天光驰彻", "label": "天光驰彻 · 凌域+恒心", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "天光驰彻"}}}}}},
+                {"name": "咚！炽愿吉星", "label": "咚！炽愿吉星 · 盈愿+绮梦", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "咚！炽愿吉星"}}}}}},
+                {"name": "一客逍游", "label": "一客逍游 · 逸兴+乘风", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "一客逍游"}}}}}},
+                {"name": "位面武器·失序时空", "label": "位面武器·失序时空 · 白矢+井仪", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "位面武器·失序时空"}}}}}},
+                {"name": "逆命魔龙·降临！", "label": "逆命魔龙·降临！ · 狩焰+燎原", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "逆命魔龙·降临！"}}}}}},
+                {"name": "嗨♪爱愿妖精♥", "label": "嗨♪爱愿妖精♥ · 繁花+金箭", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "嗨♪爱愿妖精♥"}}}}}},
+                {"name": "窈窕谍影", "label": "窈窕谍影 · 华裳+尽善", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "窈窕谍影"}}}}}},
+                {"name": "镇×偃月叩晓", "label": "镇×偃月叩晓 · 悬光+宵守", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "镇×偃月叩晓"}}}}}},
+                {"name": "愈生佑翎", "label": "愈生佑翎 · 澈愿+静抚", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "愈生佑翎"}}}}}},
+                {"name": "苍骑士·月魂", "label": "苍骑士·月魂 · 冷冽+星轨", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "苍骑士·月魂"}}}}}},
+                {"name": "断罪皇女！！", "label": "断罪皇女！！ · 幽夜", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "断罪皇女！！"}}}}}},
+                {"name": "女武神·荣光", "label": "女武神·荣光 · 战歌+荣耀", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "女武神·荣光"}}}}}},
+                {"name": "圣仪装·今样", "label": "圣仪装·今样 · 繁衍+曙光", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "圣仪装·今样"}}}}}},
+                {"name": "月下初拥", "label": "月下初拥 · 浸影+血宴", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "月下初拥"}}}}}},
+                {"name": "女武神·强袭", "label": "女武神·强袭 · 流电+业物", "pipeline_override": {"乐土关内-角色配置": {"enabled": true}, "乐土关内-装甲选择": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"selected": "女武神·强袭"}}}}}}
             ]
         },
         "往世乐土-关内流派": {
@@ -143,136 +211,79 @@
                 "安卓端"
             ],
             "label": "角色流派",
-            "description": "华裳：优先取得华裳，以助战和连续武器技作战；\n极诣+玄迹：俗称普攻流，优先取得极诣与玄迹，以助战和连续普攻作战；\n遍历：优先取得遍历，以助战和连续武器技作战；\n周六：俗称睡觉流，优先取得周六，以助战和开局释放终结技作战；\n澈愿：优先取得澈愿，以助战和长按普攻作战；\n初见+初念：俗称蓄力流，优先取得初见与初念，以助战和长按普攻作战；\n底火：优先取得底火，以助战和二段跳与二段武器技配合作战。",
+            "description": "默认跟随战斗角色。仅使用与角色匹配的流派，保留旧配置兼容。强袭、紫苑、樱桃炸弹需要启用对应增幅核心。",
             "type": "select",
-            "default_case": "往世乐土-深层序列-窈窕谍影-华裳",
+            "default_case": "跟随战斗角色",
             "cases": [
-                {
-                    "name": "往世乐土-深层序列-窈窕谍影-华裳",
-                    "label": "窈窕谍影-非星环流（华裳）",
-                    "pipeline_override": {
-                        "乐土关内-角色配置": {
-                            "action": {
-                                "type": "Custom",
-                                "param": {
-                                    "custom_action": "ElysianConfigure",
-                                    "custom_action_param": {
-                                        "character": "窈窕谍影",
-                                        "variant": "elysian_huashang"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                {
-                    "name": "往世乐土-深层序列-浮生·渡尘之羽-极诣+玄迹",
-                    "label": "浮生·渡尘之羽-非星环流（极诣+玄迹）",
-                    "pipeline_override": {
-                        "乐土关内-角色配置": {
-                            "action": {
-                                "type": "Custom",
-                                "param": {
-                                    "custom_action": "ElysianConfigure",
-                                    "custom_action_param": {
-                                        "character": "浮生·渡尘之羽",
-                                        "variant": "elysian_jyxj"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                {
-                    "name": "往世乐土-深层序列-时序之律者-遍历",
-                    "label": "时序之律者-非星环流（遍历）",
-                    "pipeline_override": {
-                        "乐土关内-角色配置": {
-                            "action": {
-                                "type": "Custom",
-                                "param": {
-                                    "custom_action": "ElysianConfigure",
-                                    "custom_action_param": {
-                                        "character": "时序之律者",
-                                        "variant": "elysian_bianli"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                {
-                    "name": "往世乐土-深层序列-天命难逃-周六",
-                    "label": "天命难逃-非星环流（周六）",
-                    "pipeline_override": {
-                        "乐土关内-角色配置": {
-                            "action": {
-                                "type": "Custom",
-                                "param": {
-                                    "custom_action": "ElysianConfigure",
-                                    "custom_action_param": {
-                                        "character": "天命难逃",
-                                        "variant": "elysian_zhouliu"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                {
-                    "name": "往世乐土-深层序列-愈生佑翎-澈愿",
-                    "label": "愈生佑翎-非星环流（澈愿）",
-                    "pipeline_override": {
-                        "乐土关内-角色配置": {
-                            "action": {
-                                "type": "Custom",
-                                "param": {
-                                    "custom_action": "ElysianConfigure",
-                                    "custom_action_param": {
-                                        "character": "愈生佑翎",
-                                        "variant": "elysian_cheyuan"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                {
-                    "name": "往世乐土-深层序列-真我·人之律者-初见+初念",
-                    "label": "真我·人之律者-非星环流（初见+初念）",
-                    "pipeline_override": {
-                        "乐土关内-角色配置": {
-                            "action": {
-                                "type": "Custom",
-                                "param": {
-                                    "custom_action": "ElysianConfigure",
-                                    "custom_action_param": {
-                                        "character": "真我·人之律者",
-                                        "variant": "elysian_cjcn"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                {
-                    "name": "往世乐土-深层序列-女武神·重机-底火",
-                    "label": "女武神·重机-非星环流（底火）",
-                    "pipeline_override": {
-                        "乐土关内-角色配置": {
-                            "action": {
-                                "type": "Custom",
-                                "param": {
-                                    "custom_action": "ElysianConfigure",
-                                    "custom_action_param": {
-                                        "character": "女武神·重机",
-                                        "variant": "elysian_dihuo"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                {"name": "跟随战斗角色", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "", "variant": ""}}}}}},
+                {"name": "往世乐土-深层序列-时序之律者-遍历", "label": "时序之律者-非星环流（遍历）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "时序之律者", "variant": "elysian_bianli"}}}}}},
+                {"name": "往世乐土-深层序列-薪炎之律者-热流+星火", "label": "薪炎之律者（热流+星火）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "薪炎之律者", "variant": "elysian_flamescion"}}}}}},
+                {"name": "往世乐土-深层序列-雷之律者-绝影+胧月", "label": "雷之律者（绝影+胧月）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "雷之律者", "variant": "elysian_thunder"}}}}}},
+                {"name": "往世乐土-深层序列-理之律者-智识+真理", "label": "理之律者（智识+真理）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "理之律者", "variant": "elysian_reason"}}}}}},
+                {"name": "往世乐土-深层序列-彼岸双生-虚实+并蒂", "label": "彼岸双生（虚实+并蒂）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "彼岸双生", "variant": "elysian_twinseele"}}}}}},
+                {"name": "往世乐土-深层序列-粉色妖精小姐♪-至纯+至高", "label": "粉色妖精小姐♪（至纯+至高）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "粉色妖精小姐♪", "variant": "elysian_elysia"}}}}}},
+                {"name": "往世乐土-深层序列-辉骑士·月魄-王翼+英魂", "label": "辉骑士·月魄（王翼+英魂）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "辉骑士·月魄", "variant": "elysian_excelsis"}}}}}},
+                {"name": "往世乐土-深层序列-魇夜星渊-无温+渊视", "label": "魇夜星渊（无温+渊视）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "魇夜星渊", "variant": "elysian_starchasm"}}}}}},
+                {"name": "往世乐土-深层序列-无限·噬界之蛇-袭暗+登神", "label": "无限·噬界之蛇（袭暗+登神）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "无限·噬界之蛇", "variant": "elysian_lnfinite"}}}}}},
+                {"name": "往世乐土-深层序列-午夜苦艾-危雾+无矢", "label": "午夜苦艾（危雾+无矢）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "午夜苦艾", "variant": "elysian_raven"}}}}}},
+                {"name": "往世乐土-深层序列-处刑装·紫苑-逐恶+刑谴", "label": "处刑装·紫苑（逐恶+刑谴）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "处刑装·紫苑", "variant": "elysian_twilight"}}}}}},
+                {"name": "往世乐土-深层序列-识之律者-席胜+黑羽", "label": "识之律者（席胜+黑羽）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "识之律者", "variant": "elysian_sentience"}}}}}},
+                {"name": "往世乐土-深层序列-甜辣女孩-轰旋", "label": "甜辣女孩（轰旋）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "甜辣女孩", "variant": "elysian_carol"}}}}}},
+                {"name": "往世乐土-深层序列-次生银翼-灰隼+幻翎", "label": "次生银翼（灰隼+幻翎）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "次生银翼", "variant": "elysian_silverwing"}}}}}},
+                {"name": "往世乐土-深层序列-不灭星锚-群星+长烁", "label": "不灭星锚（群星+长烁）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "不灭星锚", "variant": "elysian_anchora"}}}}}},
+                {"name": "往世乐土-深层序列-天元骑英-启征+渊咏", "label": "天元骑英（启征+渊咏）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "天元骑英", "variant": "elysian_palatinus"}}}}}},
+                {"name": "往世乐土-深层序列-缭乱星棘-锋燎+煌阵", "label": "缭乱星棘（锋燎+煌阵）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "缭乱星棘", "variant": "elysian_oven"}}}}}},
+                {"name": "往世乐土-深层序列-失落迷迭-幻夜+魔女", "label": "失落迷迭（幻夜+魔女）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "失落迷迭", "variant": "elysian_rosemary"}}}}}},
+                {"name": "往世乐土-深层序列-空梦·掠集之兽-猫眼+隐爪", "label": "空梦·掠集之兽（猫眼+隐爪）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "空梦·掠集之兽", "variant": "elysian_felis"}}}}}},
+                {"name": "往世乐土-深层序列-戒律·深罪之槛-诫喻+垂佑", "label": "戒律·深罪之槛（诫喻+垂佑）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "戒律·深罪之槛", "variant": "elysian_disciplinary"}}}}}},
+                {"name": "往世乐土-深层序列-黄金·璀耀之歌-咏叙+交响", "label": "黄金·璀耀之歌（咏叙+交响）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "黄金·璀耀之歌", "variant": "elysian_golden"}}}}}},
+                {"name": "往世乐土-深层序列-樱桃炸弹-寂静+调和", "label": "樱桃炸弹（寂静+调和）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "樱桃炸弹", "variant": "elysian_delta"}}}}}},
+                {"name": "往世乐土-深层序列-繁星·绘世之卷-溪林+星夜", "label": "繁星·绘世之卷（溪林+星夜）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "繁星·绘世之卷", "variant": "elysian_starry"}}}}}},
+                {"name": "往世乐土-深层序列-御神装·勿忘-缭乱+雪风", "label": "御神装·勿忘（缭乱+雪风）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "御神装·勿忘", "variant": "elysian_moment"}}}}}},
+                {"name": "往世乐土-深层序列-螺旋·愚戏之匣-奇术+伪饰", "label": "螺旋·愚戏之匣（奇术+伪饰）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "螺旋·愚戏之匣", "variant": "elysian_helical"}}}}}},
+                {"name": "往世乐土-深层序列-真我·人之律者-初见+初念", "label": "真我·人之律者-非星环流（初见+初念）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "真我·人之律者", "variant": "elysian_cjcn"}}}}}},
+                {"name": "往世乐土-深层序列-空之律者-内能+空棘", "label": "空之律者（内能+空棘）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "空之律者", "variant": "elysian_void"}}}}}},
+                {"name": "往世乐土-深层序列-玉骑士·月痕-长铗+行云", "label": "玉骑士·月痕（长铗+行云）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "玉骑士·月痕", "variant": "elysian_susang"}}}}}},
+                {"name": "往世乐土-深层序列-真红骑士·月蚀-焱锐+炽意", "label": "真红骑士·月蚀（焱锐+炽意）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "真红骑士·月蚀", "variant": "elysian_eclipse"}}}}}},
+                {"name": "往世乐土-深层序列-时帆旅人-迭联+时晶", "label": "时帆旅人（迭联+时晶）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "时帆旅人", "variant": "elysian_cabbage"}}}}}},
+                {"name": "往世乐土-深层序列-真理之律者-创构+延拓", "label": "真理之律者（创构+延拓）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "真理之律者", "variant": "elysian_truth"}}}}}},
+                {"name": "往世乐土-深层序列-第六夜想曲-夜潮+终曲", "label": "第六夜想曲（夜潮+终曲）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "第六夜想曲", "variant": "elysian_serenade"}}}}}},
+                {"name": "往世乐土-深层序列-始源之律者-断灭+雷殛", "label": "始源之律者（断灭+雷殛）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "始源之律者", "variant": "elysian_first"}}}}}},
+                {"name": "往世乐土-深层序列-终焉之律者-时隙+终月", "label": "终焉之律者（时隙+终月）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "终焉之律者", "variant": "elysian_finally"}}}}}},
+                {"name": "往世乐土-深层序列-影骑士·月轮-月食+诸势", "label": "影骑士·月轮（月食+诸势）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "影骑士·月轮", "variant": "elysian_shadowknight"}}}}}},
+                {"name": "往世乐土-深层序列-女武神·热砂-娑影+辉彩", "label": "女武神·热砂（娑影+辉彩）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "女武神·热砂", "variant": "elysian_susana"}}}}}},
+                {"name": "往世乐土-深层序列-织羽梦旌-千念+示梦", "label": "织羽梦旌（千念+示梦）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "织羽梦旌", "variant": "elysian_dreamweaver"}}}}}},
+                {"name": "往世乐土-深层序列-终末协理0017-导源+递归", "label": "终末协理0017（导源+递归）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "终末协理0017", "variant": "elysian_terminalaide0017"}}}}}},
+                {"name": "往世乐土-深层序列-糖露星霜-轮舞+星途", "label": "糖露星霜（轮舞+星途）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "糖露星霜", "variant": "elysian_shigurekira"}}}}}},
+                {"name": "往世乐土-深层序列-死生之律者-安愈", "label": "死生之律者（安愈）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "死生之律者", "variant": "elysian_rebirth"}}}}}},
+                {"name": "往世乐土-深层序列-奇迹☆魔法少女-焕烁+心焰", "label": "奇迹☆魔法少女（焕烁+心焰）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "奇迹☆魔法少女", "variant": "elysian_sirin"}}}}}},
+                {"name": "往世乐土-深层序列-月下誓约·予爱以心-诀脉+长拥", "label": "月下誓约·予爱以心（诀脉+长拥）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "月下誓约·予爱以心", "variant": "elysian_theresaluna"}}}}}},
+                {"name": "往世乐土-深层序列-天行·绘星之卷-耀驰+泊锚", "label": "天行·绘星之卷（耀驰+泊锚）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "天行·绘星之卷", "variant": "elysian_cosmicexpression"}}}}}},
+                {"name": "往世乐土-深层序列-浮生·渡尘之羽-极诣+玄迹", "label": "浮生·渡尘之羽-非星环流（极诣+玄迹）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "浮生·渡尘之羽", "variant": "elysian_jyxj"}}}}}},
+                {"name": "往世乐土-深层序列-深空定锚·曙光-启曙+星驱", "label": "深空定锚·曙光（启曙+星驱）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "深空定锚·曙光", "variant": "elysian_senadina"}}}}}},
+                {"name": "往世乐土-深层序列-女武神·重机-底火", "label": "女武神·重机-非星环流（底火）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "女武神·重机", "variant": "elysian_dihuo"}}}}}},
+                {"name": "往世乐土-深层序列-女武神·巡矢-烁电+设变", "label": "女武神·巡矢（烁电+设变）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "女武神·巡矢", "variant": "elysian_helia"}}}}}},
+                {"name": "往世乐土-深层序列-享乐狂宴·邀影-飨宴+金杯", "label": "享乐狂宴·邀影（飨宴+金杯）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "享乐狂宴·邀影", "variant": "elysian_thelema"}}}}}},
+                {"name": "往世乐土-深层序列-破弃孤光·逐影-煜火+焱炎", "label": "破弃孤光·逐影（煜火+焱炎）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "破弃孤光·逐影", "variant": "elysian_lantern"}}}}}},
+                {"name": "往世乐土-深层序列-瞒天乐游·曙影-摄召+重罗", "label": "瞒天乐游·曙影（摄召+重罗）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "瞒天乐游·曙影", "variant": "elysian_songque"}}}}}},
+                {"name": "往世乐土-深层序列-天命难逃-周六", "label": "天命难逃-非星环流（周六）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "天命难逃", "variant": "elysian_zhouliu"}}}}}},
+                {"name": "往世乐土-深层序列-孑遗千星-千星+萌愿", "label": "孑遗千星（千星+萌愿）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "孑遗千星", "variant": "elysian_vita"}}}}}},
+                {"name": "往世乐土-深层序列-诡戏千役「友情出演！」-璨火+千面", "label": "诡戏千役「友情出演！」（璨火+千面）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "诡戏千役「友情出演！」", "variant": "elysian_sparkle"}}}}}},
+                {"name": "往世乐土-深层序列-天光驰彻-凌域+恒心", "label": "天光驰彻（凌域+恒心）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "天光驰彻", "variant": "elysian_durandal"}}}}}},
+                {"name": "往世乐土-深层序列-咚！炽愿吉星-盈愿+绮梦", "label": "咚！炽愿吉星（盈愿+绮梦）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "咚！炽愿吉星", "variant": "elysian_kiana"}}}}}},
+                {"name": "往世乐土-深层序列-一客逍游-逸兴+乘风", "label": "一客逍游（逸兴+乘风）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "一客逍游", "variant": "elysian_peregrinesword"}}}}}},
+                {"name": "往世乐土-深层序列-位面武器·失序时空-白矢+井仪", "label": "位面武器·失序时空（白矢+井仪）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "位面武器·失序时空", "variant": "elysian_heliareborn"}}}}}},
+                {"name": "往世乐土-深层序列-逆命魔龙·降临！-狩焰+燎原", "label": "逆命魔龙·降临！（狩焰+燎原）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "逆命魔龙·降临！", "variant": "elysian_coraliedragon"}}}}}},
+                {"name": "往世乐土-深层序列-嗨♪爱愿妖精♥-繁花+金箭", "label": "嗨♪爱愿妖精♥（繁花+金箭）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "嗨♪爱愿妖精♥", "variant": "elysian_loveelf"}}}}}},
+                {"name": "往世乐土-深层序列-窈窕谍影-华裳", "label": "窈窕谍影-非星环流（华裳）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "窈窕谍影", "variant": "elysian_huashang"}}}}}},
+                {"name": "往世乐土-深层序列-镇×偃月叩晓-悬光+宵守", "label": "镇×偃月叩晓（悬光+宵守）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "镇×偃月叩晓", "variant": "elysian_mei"}}}}}},
+                {"name": "往世乐土-深层序列-愈生佑翎-澈愿", "label": "愈生佑翎-非星环流（澈愿）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "愈生佑翎", "variant": "elysian_cheyuan"}}}}}},
+                {"name": "往世乐土-深层序列-苍骑士·月魂-冷冽+星轨", "label": "苍骑士·月魂（冷冽+星轨）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "苍骑士·月魂", "variant": "elysian_refrigerator"}}}}}},
+                {"name": "往世乐土-深层序列-断罪皇女！！-幽夜", "label": "断罪皇女！！（幽夜）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "断罪皇女！！", "variant": "elysian_fischl"}}}}}},
+                {"name": "往世乐土-深层序列-女武神·荣光-战歌+荣耀", "label": "女武神·荣光（战歌+荣耀）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "女武神·荣光", "variant": "elysian_gloria"}}}}}},
+                {"name": "往世乐土-深层序列-圣仪装·今样-繁衍+曙光", "label": "圣仪装·今样（繁衍+曙光）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "圣仪装·今样", "variant": "elysian_kallen"}}}}}},
+                {"name": "往世乐土-深层序列-月下初拥-浸影+血宴", "label": "月下初拥（浸影+血宴）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "月下初拥", "variant": "elysian_lunakindred"}}}}}},
+                {"name": "往世乐土-深层序列-女武神·强袭-流电+业物", "label": "女武神·强袭（流电+业物）", "pipeline_override": {"乐土关内-角色配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"character": "女武神·强袭", "variant": "elysian_bladestrike"}}}}}}
             ]
         },
         "往世乐土-商店处理策略-安卓": {
@@ -282,7 +293,7 @@
             "label": "商店策略",
             "type": "select",
             "default_case": "自动购买",
-            "description": "使用本局银币购买适合当前流派的刻印；绕过时不打开摊位。",
+            "description": "正常购买在打完第 7、15 层后优先进店，第 7 层没有商店门时在第 8 层后补找一次。只用局内银币。试跑进店即停。",
             "cases": [
                 {
                     "name": "自动购买",
@@ -320,11 +331,27 @@
         },
         "往世乐土-战前增益选择": {
             "label": "战前增益选择",
-            "type": "switch",
-            "description": "开启后按下方七项同步游戏勾选：取消设为否的旧选择，补选设为是的项目，相同的保持。关闭时沿用打灰流程。",
+            "type": "select",
+            "default_case": "仅最后两条",
+            "description": "默认按位置只选最后两条，天气和增益说明每周变化时无需修改。需要逐条指定可选自定义。",
             "cases": [
                 {
+                    "name": "仅最后两条",
+                    "pipeline_override": {
+                        "乐土战前-同步配置": {
+                            "action": {
+                                "type": "Custom",
+                                "param": {
+                                    "custom_action": "ElysianConfigure",
+                                    "custom_action_param": {"enabled": true, "last_two": true}
+                                }
+                            }
+                        }
+                    }
+                },
+                {
                     "name": "Yes",
+                    "label": "自定义",
                     "pipeline_override": {
                         "乐土战前-同步配置": {
                             "action": {
@@ -332,7 +359,8 @@
                                 "param": {
                                     "custom_action": "ElysianConfigure",
                                     "custom_action_param": {
-                                        "enabled": true
+                                        "enabled": true,
+                                        "last_two": false
                                     }
                                 }
                             }
@@ -350,6 +378,7 @@
                 },
                 {
                     "name": "No",
+                    "label": "沿用游戏设置",
                     "description": "沿用打灰：已有增益时保持；全部未选时，从上到下尝试选择。",
                     "pipeline_override": {
                         "乐土战前-同步配置": {
@@ -358,7 +387,8 @@
                                 "param": {
                                     "custom_action": "ElysianConfigure",
                                     "custom_action_param": {
-                                        "enabled": false
+                                        "enabled": false,
+                                        "last_two": false
                                     }
                                 }
                             }
@@ -368,8 +398,9 @@
             ]
         },
         "乐土-战前buff-1": {
-            "label": "buff_1(通常是选怪)",
+            "label": "第 1 条",
             "type": "switch",
+            "default_case": "No",
             "cases": [
                 {
                     "name": "Yes",
@@ -389,8 +420,9 @@
             ]
         },
         "乐土-战前buff-2": {
-            "label": "buff_2(通常是能量上限增加)",
+            "label": "第 2 条",
             "type": "switch",
+            "default_case": "No",
             "cases": [
                 {
                     "name": "Yes",
@@ -410,8 +442,9 @@
             ]
         },
         "乐土-战前buff-3": {
-            "label": "buff之3",
+            "label": "第 3 条",
             "type": "switch",
+            "default_case": "No",
             "cases": [
                 {
                     "name": "Yes",
@@ -428,8 +461,9 @@
             ]
         },
         "乐土-战前buff-4": {
-            "label": "buff之4",
+            "label": "第 4 条",
             "type": "switch",
+            "default_case": "No",
             "cases": [
                 {
                     "name": "Yes",
@@ -449,8 +483,9 @@
             ]
         },
         "乐土-战前buff-5": {
-            "label": "buff之5",
+            "label": "第 5 条",
             "type": "switch",
+            "default_case": "No",
             "cases": [
                 {
                     "name": "Yes",
@@ -470,8 +505,9 @@
             ]
         },
         "乐土-战前buff-6": {
-            "label": "buff之6",
+            "label": "第 6 条",
             "type": "switch",
+            "default_case": "Yes",
             "cases": [
                 {
                     "name": "Yes",
@@ -491,8 +527,9 @@
             ]
         },
         "乐土-战前buff-7": {
-            "label": "buff之7",
+            "label": "第 7 条",
             "type": "switch",
+            "default_case": "Yes",
             "cases": [
                 {
                     "name": "Yes",
@@ -526,25 +563,61 @@
                 }
             }
         },
+        "往世乐土-刻印名称优先级": {
+            "controller": [
+                "桌面端",
+                "安卓端"
+            ],
+            "label": "刻印与体系优先级（选刻印、购买、选门）",
+            "type": "input",
+            "description": "按优先顺序填写刻印名或体系名，用 | 分隔，如 初念|初见|鏖灭|空梦。选刻印、购买和选门共用此顺序。每项至少两个字，保留刻印名中的逗号。留空按装甲推荐。禁用刻印和流派必需专属仍优先处理。商店时机由试跑范围和商店策略决定。",
+            "inputs": [
+                {
+                    "name": "刻印名称列表",
+                    "label": "优先级从左到右递减",
+                    "default": "",
+                    "pipeline_type": "string"
+                }
+            ],
+            "pipeline_override": {
+                "乐土关内-刻印名称配置": {
+                    "action": {
+                        "type": "Custom",
+                        "param": {
+                            "custom_action": "ElysianConfigure",
+                            "custom_action_param": {
+                                "signet_priority": "{刻印名称列表}"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "往世乐土-商店处理策略": {
             "controller": [
                 "桌面端"
             ],
             "label": "商店策略",
+            "description": "正常购买在打完第 7、15 层后优先进店，第 7 层没有商店门时在第 8 层后补找一次。只用局内银币。试跑进店即停。",
             "type": "select",
             "cases": [
                 {
                     "name": "乐土商店处理-绕过商店不购买",
-                    "pipeline_override": {}
+                    "pipeline_override": {
+                        "乐土关内-商店配置": {
+                            "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"buy": false}}}
+                        }
+                    }
+                },
+                {
+                    "name": "乐土商店处理-正常购买",
+                    "label": "自动购买刻印（仅使用本局银币）",
+                    "pipeline_override": {
+                        "乐土关内-商店配置": {
+                            "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"buy": true}}}
+                        }
+                    }
                 }
-                // {
-                //     "name": "乐土商店处理-正常购买",
-                //     "pipeline_override": {},
-                //     "option": [
-                //         "乐土商店购买-优先级根据_根据刻印类型",
-                //         "乐土商店购买-优先级根据_根据buff类型"
-                //     ]
-                // }
             ]
         },
         "往世乐土-刻印优先级自选": {

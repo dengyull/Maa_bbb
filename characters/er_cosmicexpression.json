@@ -1,0 +1,20 @@
+{
+  "character": "天行·绘星之卷",
+  "variant": "elysian_cosmicexpression",
+  "profile": {
+    "requires_signet": "耀驰",
+    "damage_type": "物理",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["dodge", "attack", "branch", "ultimate", "dodge", "attack", "branch", "attack", "branch", "attack", "branch"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["耀驰", "泊锚"],
+      "cores": ["旭光，长明不落", "无限的「X」", "天慧之真言", "空梦·空集·空我·空欢"],
+      "gates": ["真我", "旭光", "无限", "天慧", "空梦", "繁星", "救世", "浮生", "刹那", "鏖灭", "黄金", "螺旋", "戒律"]
+    },
+    "style": "闪避接普攻和分支，在信标存在且荷能充满时用分支引落陨石，陨石下落时接必杀。",
+    "sources": ["https://shouyou.3dmgame.com/gl/478646.html", "https://m.duote.com/tech/202406/661849.html", "https://rentry.org/ElysianRealm"]
+  }
+}

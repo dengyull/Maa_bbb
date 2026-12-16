@@ -1,0 +1,37 @@
+{
+  "character": "苍骑士·月魂",
+  "variant": "elysian_refrigerator",
+  "profile": {
+    "requires_signet": "冷冽",
+    "damage_type": "冰冻",
+    "opening": ["support_1", "support_2"],
+    "cycle": [
+      "dodge",
+      "attack",
+      "ultimate",
+      "attack",
+      "attack",
+      "attack",
+      "attack",
+      "branch",
+      "dodge",
+      "attack",
+      "attack",
+      "attack",
+      "attack",
+      "branch",
+      "dodge",
+      "ultimate"
+    ],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["冷冽", "星轨", "霜魄"],
+      "cores": ["无限的「X」", "幕间剧「逆转的螺旋」", "像是繁星，闪耀着的", "汝，当为戒律所佑"],
+      "gates": ["真我", "无限", "螺旋", "繁星", "戒律", "空梦", "救世", "浮生", "刹那", "鏖灭", "黄金", "天慧", "旭光"]
+    },
+    "style": "闪避接攻击甩镰刀，开大后用四次普攻叠双层冰蚀，蓄力冰牢后闪避消后摇，能量不足前收刀。",
+    "sources": ["https://game.xiaomi.com/viewpoint/1190871803_1648648399257_13", "https://rentry.org/ElysianRealm"]
+  }
+}

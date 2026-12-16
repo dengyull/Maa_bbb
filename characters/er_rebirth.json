@@ -1,0 +1,22 @@
+{
+  "character": "死生之律者",
+  "variant": "elysian_rebirth",
+  "profile": {
+    "requires_signet": "安愈",
+    "damage_type": "物理",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "weapon", "branch", "attack", "weapon", "weapon", "branch", "attack"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["安愈"],
+      "cores": ["鏖斗·鏖战·鏖杀·鏖灭", "旭光，长明不落", "浮生茫茫，百态皆苦", "像是繁星，闪耀着的"],
+      "gates": ["真我", "鏖灭", "旭光", "浮生", "繁星", "螺旋", "救世", "刹那", "黄金", "天慧", "无限", "空梦", "戒律"]
+    },
+    "entry": ["dodge", "hold_ultimate", "ultimate"],
+    "style": "闪避后长按必杀开大，再短按切至结命形态，武器连携打满后长按攻击接分支并点按追击，刷新武器后重复连携。",
+    "sources": ["https://game.xiaomi.com/viewpoint/205989530_1698045541789_13", "https://news.17173.com/z/bh3/content/12062023/180807376.shtml", "https://rentry.org/ElysianRealm"],
+    "note": "安愈单专属流，首次切形态后保持结命，避免在连携期间重复切换。"
+  }
+}

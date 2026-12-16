@@ -19,7 +19,7 @@ class ElysianPanelAction(CustomAction):
         self.operation, self.target = "forward", "黄金"
         self.outcome = ""
         self.state = state
-        self.combat_handler = CharacterCombat()
+        self.combat_handler = CharacterCombat(stop_event)
 
     def stopped(self, context):
         return self.stop_event.is_set() or context.tasker.stopping
@@ -106,7 +106,11 @@ class ElysianPanelAction(CustomAction):
                 self.capture(context)
                 return self.finish("已停止" if self.stopped(context) else "前进输入已完成并松开摇杆；请对照画面确认角色位置变化")
             if self.operation == "combat":
-                return self.combat(context, argv)
+                try:
+                    return self.combat(context, argv)
+                finally:
+                    if not self.combat_handler.release(context):
+                        raise RuntimeError("未能松开普攻，请检查游戏输入")
             return self.navigate(context)
         except Exception as exc:
             self.outcome = f"任务停止：{type(exc).__name__}: {exc}"

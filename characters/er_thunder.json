@@ -1,0 +1,25 @@
+{
+  "character": "雷之律者",
+  "variant": "elysian_thunder",
+  "profile": {
+    "requires_signet": "绝影",
+    "damage_type": "雷电",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["dodge", "attack", "attack", "dodge", "attack", "attack"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["绝影", "胧月"],
+      "cores": ["黄金的咏叹", "浮生茫茫，百态皆苦", "天慧之真言", "鏖斗·鏖战·鏖杀·鏖灭"],
+      "gates": ["真我", "黄金", "浮生", "天慧", "鏖灭", "空梦", "救世", "刹那", "无限", "繁星", "旭光", "螺旋", "戒律"]
+    },
+    "action_delay_ms": {
+      "dodge": 120,
+      "attack": 330
+    },
+    "style": "面向敌群闪避后直接接普攻第四、第五击，等落雷打出再重复闪避接普攻，保持第五击的攻击方向。",
+    "sources": ["https://game.xiaomi.com/viewpoint/1190871803_1648989526011_13", "https://www.hoyolab.com/article/4288948"],
+    "note": "按闪避接普攻流编排，取得「绝影」后依靠「胧月」强化落雷。"
+  }
+}

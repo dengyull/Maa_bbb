@@ -1,0 +1,20 @@
+{
+  "character": "始源之律者",
+  "variant": "elysian_first",
+  "profile": {
+    "requires_signet": "断灭",
+    "damage_type": "雷电",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "attack", "attack", "dodge", "attack", "branch"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["断灭", "雷殛", "本然"],
+      "cores": ["鏖斗·鏖战·鏖杀·鏖灭", "天慧之真言", "像是繁星，闪耀着的", "空梦·空集·空我·空欢"],
+      "gates": ["真我", "鏖灭", "天慧", "繁星", "空梦", "螺旋", "救世", "浮生", "刹那", "黄金", "无限", "旭光", "戒律"]
+    },
+    "style": "武器主动后接两次普攻，闪避后补一次普攻，三格由绪缭转充满时长按普攻释放祸心断灭。",
+    "sources": ["https://a.4399.cn/gl/37464464_100521.html", "https://game.xiaomi.com/viewpoint/1190871803_1675010358949_13", "https://rentry.org/ElysianRealm"]
+  }
+}

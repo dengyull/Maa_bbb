@@ -1,0 +1,38 @@
+{
+  "character": "识之律者",
+  "variant": "elysian_sentience",
+  "profile": {
+    "requires_signet": "席胜",
+    "damage_type": "物理",
+    "opening": ["support_1", "support_2"],
+    "cycle": [
+      "weapon",
+      "hold_ultimate",
+      "branch",
+      "attack",
+      "attack",
+      "attack",
+      "attack",
+      "attack",
+      "attack",
+      "branch",
+      "attack",
+      "attack",
+      "attack",
+      "attack",
+      "attack",
+      "attack"
+    ],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["席胜", "黑羽"],
+      "cores": ["黄金的咏叹", "天慧之真言", "汝，当为戒律所佑", "像是繁星，闪耀着的"],
+      "gates": ["真我", "黄金", "天慧", "戒律", "繁星", "空梦", "救世", "浮生", "刹那", "鏖灭", "无限", "旭光", "螺旋"]
+    },
+    "style": "用武器主动回能，长按必杀进入律者形态后长按普攻起手，连续点按普攻打完两轮分支。",
+    "sources": ["https://news.17173.com/z/bh3/content/11152021/135445635.shtml", "https://news.17173.com/z/bh3/content/02152022/114250885.shtml", "https://rentry.org/ElysianRealm"],
+    "note": "常规拳套方案，不使用板砖专属循环。"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "character": "嗨♪爱愿妖精♥",
+  "variant": "elysian_loveelf",
+  "profile": {
+    "requires_signet": "繁花",
+    "damage_type": "冰冻",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "hold_ultimate", "attack", "attack", "attack", "attack"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["繁花", "金箭", "熠星"],
+      "cores": ["黄金的咏叹", "像是繁星，闪耀着的", "救世者的王剑", "浮生茫茫，百态皆苦"],
+      "gates": ["真我", "黄金", "繁星", "救世", "浮生", "空梦", "螺旋", "鏖灭", "刹那", "天慧", "无限", "旭光", "戒律"]
+    },
+    "hold_ultimate_ms": 1850,
+    "style": "非星环流优先凑齐繁花和金箭，点武器后按住必杀直到自动施放，持续普攻等两项技能都转好再循环。",
+    "sources": ["https://news.17173.com/content/09262025/212405470.shtml", "https://bh3.mihoyo.com/news/694/159834", "https://rentry.org/ElysianRealm"]
+  }
+}

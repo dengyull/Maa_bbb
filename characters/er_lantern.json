@@ -1,0 +1,22 @@
+{
+  "character": "破弃孤光·逐影",
+  "variant": "elysian_lantern",
+  "profile": {
+    "requires_signet": "煜火",
+    "damage_type": "火焰",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["attack", "weapon", "star_ring", "branch", "attack", "attack", "attack", "attack", "branch", "ultimate"],
+    "interval_ms": 175,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["煜火", "焱炎", "明光"],
+      "cores": ["黄金的咏叹", "天慧之真言", "幕间剧「逆转的螺旋」", "像是繁星，闪耀着的"],
+      "gates": ["真我", "黄金", "天慧", "螺旋", "繁星", "空梦", "救世", "浮生", "刹那", "鏖灭", "无限", "旭光", "戒律"]
+    },
+    "star_ring_interval_s": 22,
+    "style": "星环流普攻接武器起手，释放助战后开环，满动能长按普攻打分支，之后连点普攻攒满再分支，必杀接在分支后。",
+    "sources": ["https://freewechat.com/a/MzI1MTcwNTI0OA%3D%3D/2247630991/1", "https://rentry.org/ElysianRealm"],
+    "note": "环内需要影侍助战，星环键只在能开启下一轮时使用，常规动作列表未列助战。"
+  }
+}

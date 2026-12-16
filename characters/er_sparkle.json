@@ -1,0 +1,23 @@
+{
+  "character": "诡戏千役「友情出演！」",
+  "variant": "elysian_sparkle",
+  "profile": {
+    "requires_signet": "璨火",
+    "damage_type": "火焰",
+    "opening": ["support_1", "support_2"],
+    "cycle": ["weapon", "weapon"],
+    "interval_ms": 220,
+    "support_interval_s": 30,
+    "elysian_support": true,
+    "signet_plan": {
+      "exclusive": ["璨火", "千面", "华幕"],
+      "cores": ["黄金的咏叹", "幕间剧「逆转的螺旋」", "天慧之真言", "空梦·空集·空我·空欢"],
+      "gates": ["真我", "黄金", "螺旋", "天慧", "空梦", "鏖灭", "繁星", "救世", "浮生", "刹那", "无限", "旭光", "戒律"]
+    },
+    "cycle_by_signet": {
+      "千面": ["ultimate", "weapon", "weapon", "weapon", "weapon"]
+    },
+    "style": "单璨火时不开环，连续点武器完成循环，拿到千面后改为有必杀先开必杀，冷却期间继续用武器。",
+    "sources": ["https://news.17173.com/content/11022024/040602421.shtml", "https://bh3.mihoyo.com/m/news/694/127619", "https://rentry.org/ElysianRealm"]
+  }
+}
