@@ -68,7 +68,7 @@ class TrialTests(unittest.TestCase):
         r.reset_steering()
         r.nav_steps = 0
         r.approach("刹那", 549, 56, True)
-        r.motion.walk.assert_called_once_with(r.context, -76, .35, dy=0)
+        r.motion.walk.assert_called_once_with(r.context, -76, .28, dy=0)
         r.approach("刹那", 625, 75, True)
         self.assertEqual(r.motion.walk.call_count, 2)
         self.assertNotIn("dy", r.motion.walk.call_args.kwargs)

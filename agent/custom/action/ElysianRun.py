@@ -307,6 +307,9 @@ class ElysianRun(CustomAction):
     def reset_steering(self):
         self.last_gate = None
         self.gate_sidestepped = False
+        self.gate_rechecks = 0
+        self.gate_detours = 0
+        self.gate_scan = False
         self.turned_to_gate = False
         self.peek_steps = 0
         self.stalled = self.opening_reads = 0
@@ -328,6 +331,9 @@ class ElysianRun(CustomAction):
             # 多个未展开锚点经常被人物交替挡住，先接近整组再区分。
             tolerance = 215 if not named else (135 if width < 115 else 100)
         gain = .32 if named else .23
+        if self.gate_sidestepped and MoveInput.available(self.context):
+            tolerance = min(tolerance, 90)
+            gain *= .7
         if self.last_gate and self.last_gate[0] == label:
             _, old_error, old_width = self.last_gate
             if abs(error) > tolerance:
@@ -367,7 +373,7 @@ class ElysianRun(CustomAction):
                 and (named or any(abs(g["box"][0] + g["box"][2]/2 - cx) < 3
                                   for g in red_portals(self.frame)))):
             self.phase("横移对准传送门", f"{label}，偏移 {int(error)}")
-            self.motion.walk(self.context, 76 if error > 0 else -76, .35, dy=0)
+            self.motion.walk(self.context, 76 if error > 0 else -76, .28, dy=0)
             self.gate_sidestepped = True
             self.nav_steps += 1
             self.stop_event.wait(.25)
@@ -812,6 +818,58 @@ class ElysianRun(CustomAction):
             self.nav_steps += 1
         return True
 
+    def prefer_another_gate(self, actual, detections):
+        """门前只追有独立位置的高优先级目标，不能因模型把当前门认错而绕圈。"""
+        order = gate_order(self.state)
+        if (actual not in order or actual in ("商店", "首领") or self.final_clear
+                or self.enter_attempts or self.gate_detours >= 4):
+            return False
+        better = set(order[:order.index(actual)])
+        if not better:
+            return False
+
+        def distinct(gate):
+            x, _, w, _ = gate["box"]
+            return abs(x + w / 2 - 640) > max(90, w * .65)
+
+        candidates = [g for g in detections if g.get("score", 0) >= .7
+                      and GATE_NAMES.get(g.get("cls_index")) in better and distinct(g)]
+        best = choose_gate(candidates, self.state)
+        if best:
+            self.gate_detours += 1
+            self.gate_rechecks = 0
+            self.target = best
+            self.state.target = GATE_NAMES[best["cls_index"]]
+            self.phase("门前改道", f"当前{actual}，优先靠近{self.state.target}")
+            return True
+        # 贴门时人物会挡住刚锁定的门标。停步复拍，再决定是否接受已核对的相邻门。
+        if (self.target and self.state.target in better and self.gate_rechecks < 2
+                and self.target.get("score", 0) >= .55):
+            self.gate_rechecks += 1
+            self.phase("复核优先门", f"{self.state.target} 暂时被挡，第 {self.gate_rechecks} 次")
+            self.stop_event.wait(.2)
+            return None
+        return False
+
+    def scan_gate_group(self, visible):
+        """桌面端每层最多向门群远端扫一次，等门标展开后再按刻印顺序定向。"""
+        if (self.gate_scan or self.target or self.final_clear or self.enter_attempts
+                or not MoveInput.available(self.context) or not 1 <= len(visible) <= 2):
+            return False
+        order = gate_order(self.state)
+        names = {GATE_NAMES[g["cls_index"]] for g in visible}
+        if not order or order[0] in names or names.intersection({"商店", "首领"}):
+            return False
+        # 全部门标挤在同侧时才扫边，镜头居中、近门或同屏已有三门时直接选。
+        centers = [g["box"][0] + g["box"][2] / 2 - 640 for g in visible]
+        if min(centers) <= 185 and max(centers) >= -185:
+            return False
+        self.gate_scan = True
+        delta = 84 if centers[0] > 0 else -84
+        self.phase("观察相邻门", "门群位于视野边缘，调整视角后按优先级选择")
+        self.swipe(760, 301, 760 + delta, 301, 200)
+        return True
+
     def navigate(self):
         if not self.nav_started:self.nav_started=time.monotonic()
         # 贴门时模型可能漏检：优先读游戏提供的门名和交互提示。
@@ -894,9 +952,16 @@ class ElysianRun(CustomAction):
             self.motion.walk(self.context, 0, .45, dy=76)
             self.nav_steps += 1
             return
+        if at_name and (prompt or blind) and not self.final_clear:
+            if detected_gates is None:
+                detected_gates = self.detect_gates()
+            divert = self.prefer_another_gate(at_name, detected_gates)
+            if divert is None:
+                return
+            if divert:
+                prompt, at_name, blind = None, None, False
         left = "".join(normalize(i["text"]) for i in self.items if i["box"][0] < 370 and 210 < i["box"][1] < 480)
-        # 只要画面里确实出现「前往」，就立刻交互：此时门一定在交互范围内，
-        # 继续靠近/转视角只会错过窗口（门名读不到时也照点，交互提示本身就是授权）。
+        # 门前优先级复核通过后再交互。试跑始终要求能读到合法门名。
         prompt_only = bool(prompt) and not at_name and not self.state.disabled_families
         if (prompt or blind) and at_name not in self.state.disabled_families and (
                 at_name or prompt_only
@@ -967,6 +1032,8 @@ class ElysianRun(CustomAction):
         if self.state.floor == 16 and any(g.get("cls_index") == 23 and g.get("score",0) >= .55 for g in gates):
             gates = [g for g in gates if g.get("cls_index") == 23]
         visible = [r for r in gates if r.get("cls_index") in GATE_NAMES and r.get("score",0)>=.55]
+        if not prompt and not at_name and self.scan_gate_group(visible):
+            return
         if self.target and visible and not self.final_clear:
             order = gate_order(self.state)
             best = choose_gate(visible, self.state)
@@ -985,6 +1052,13 @@ class ElysianRun(CustomAction):
             occluded = (self.target["box"][2] < 90 and any(
                 r.get("cls_index") == 0 and r["box"][0] <= 640 <= r["box"][0] + r["box"][2]
                 for r in gates))
+            if (not gate and visible and not self.lost_frames and self.target["box"][2] < 100
+                    and self.target.get("score", 0) >= .55
+                    and self.state.target in gate_order(self.state)):
+                self.lost_frames = 1
+                self.phase("复核优先门", f"保留{self.state.target}，等遮挡消失")
+                self.stop_event.wait(.2)
+                return
             if not gate and self.lost_frames >= (2 if occluded else 1):
                 self.target = self.frame_target = self.last_gate = None
                 self.state.target = ""
