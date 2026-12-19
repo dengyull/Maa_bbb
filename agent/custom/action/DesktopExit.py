@@ -13,13 +13,18 @@ def game_window():
     if not hasattr(ctypes, "windll"):
         return None
     user = ctypes.windll.user32
-    find = user.FindWindowW
-    find.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p]
+    # FindWindowW 只能找到第一个同名窗口，不能据此认定只有一个游戏实例。
+    find = user.FindWindowExW
+    find.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p]
     find.restype = ctypes.c_void_p
-    matches = [w for name in TITLES if (w := find("UnityWndClass", name))]
-    if len(matches) != 1:
-        return None
-    return matches[0]
+    match = None
+    for name in TITLES:
+        hwnd = find(None, None, "UnityWndClass", name)
+        if hwnd:
+            if match or find(None, hwnd, "UnityWndClass", name):
+                return None
+            match = hwnd
+    return match
 
 
 def exists(hwnd):
@@ -33,6 +38,12 @@ def focused(hwnd):
         user.SetForegroundWindow(ctypes.c_void_p(hwnd))
         time.sleep(.25)
     return user.GetForegroundWindow() == hwnd
+
+
+def window_pid(hwnd):
+    pid = ctypes.c_ulong()
+    ctypes.windll.user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(pid))
+    return pid.value
 
 
 def quit_dialog(rows):

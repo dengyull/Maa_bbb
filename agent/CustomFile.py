@@ -7,6 +7,7 @@ from agent.custom.action.Notice import Notice
 from agent.custom.action.DesktopExit import DesktopExit
 from agent.custom.action.StartGameByPackage import StartGameByPackage
 from agent.custom.action.SpecialShowDaily import SpecialShowDaily
+from agent.custom.action.AuctionDaily import AuctionDaily
 
 # 圣痕洗词缀 V2（智能版：下拉框选属性/武器类别 + 目标总攻击力）
 from agent.custom.action.AffixRerollV2 import AffixRerollV2, AffixRerollV2ParamHolder
@@ -45,6 +46,11 @@ class StartGameByPackage_Cls(StartGameByPackage):
 
 @AgentServer.custom_action("SpecialShowDaily")
 class SpecialShowDaily_Cls(SpecialShowDaily):
+    pass
+
+
+@AgentServer.custom_action("AuctionDaily")
+class AuctionDaily_Cls(AuctionDaily):
     pass
 
 

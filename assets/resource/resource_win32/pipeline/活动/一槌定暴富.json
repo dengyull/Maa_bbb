@@ -1,0 +1,31 @@
+{
+    "一槌定暴富-开始任务层": {
+        "recognition": "DirectHit",
+        "action": {
+            "type": "Custom",
+            "param": {
+                "custom_action": "AuctionDaily",
+                "custom_action_param": {}
+            }
+        },
+        "focus": {
+            "Node.Action.Starting": "正在核对「一槌定暴富」今日竞拍进度",
+            "Node.Action.Succeeded": "一槌定暴富每日任务已完成，已返回舰桥",
+            "Node.Action.Failed": "一槌定暴富每日任务未完成，请查看运行日志"
+        },
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "一槌定暴富-OCR": {
+        "recognition": "OCR",
+        "expected": [".+"],
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "一槌定暴富-舰桥": {
+        "recognition": {
+            "type": "Or",
+            "param": {"any_of": ["成功进入游戏主菜单"]}
+        }
+    }
+}
