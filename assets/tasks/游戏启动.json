@@ -120,7 +120,7 @@
                 {
                     "name": "No",
                     "pipeline_override": {
-                        "登录方式选择接口": {
+                        "游戏启动-执行登录方式": {
                             "next": [
                                 "启动并进入游戏"
                             ]
@@ -130,7 +130,7 @@
                 {
                     "name": "Yes",
                     "pipeline_override": {
-                        "登录方式选择接口": {
+                        "游戏启动-执行登录方式": {
                             "next": [
                                 "扫码登录-接口层"
                             ]
@@ -306,7 +306,7 @@
                 {
                     "name": "Yes",
                     "pipeline_override": {
-                        "登录方式选择接口": {
+                        "游戏启动-执行登录方式": {
                             "action": {
                                 "type": "Custom",
                                 "param": {
@@ -322,7 +322,7 @@
                 {
                     "name": "No",
                     "pipeline_override": {
-                        "登录方式选择接口": {
+                        "游戏启动-执行登录方式": {
                             "action": "DoNothing"
                         },
                         "启动并进入游戏": {

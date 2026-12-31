@@ -1,16 +1,21 @@
 """回放往世乐土的新局模式、接管入口和减负层 HUD，不连接游戏。"""
+import json
+import tempfile
 import threading
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import jsonc
 from maa.resource import Resource
+from PIL import Image
 
-from agent.custom.action.ElysianIntegration import ElysianConfigure, ElysianInStage
+from agent.custom.action.ElysianIntegration import ElysianConfigure, ElysianInStage, has_resource_node
 from agent.custom.action.ElysianRun import ElysianRun, RunHalt
+from agent.custom.utils.ElysianContinuity import resume_origin
 
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
@@ -24,6 +29,72 @@ NORMAL = "往世乐土-点击普通战斗"
 STAGE = "乐土关内-接管"
 PENDING = "往世乐土-有未完成的进度-直接结算"
 RESUME = "往世乐土-继续未完成的挑战"
+
+
+class TimeoutContinuityTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        previous = Path(tmp.name) / "20261230-194555"
+        previous.mkdir()
+        self.output = previous.parent / "20261230-195400"
+        self.state = SimpleNamespace(role="时序之律者", variant="elysian_bianli", floor=8, total=17,
+                                     trial=False, role_verified=True, build_verified=True,
+                                     acquired=["「遍历」的祝福+", "溪流的宣叙", "行路漫漫"])
+        timestamp = int(datetime(2026, 12, 30, 19, 51, 12).timestamp()) * 10**9
+        self.last = previous / f"{timestamp}-floor8.json"
+        self.raw = [{"text": "得分7700", "box": [56, 96, 112, 33]},
+                    {"text": "1460", "box": [1214, 18, 42, 20]}]
+        self.floor = {"text": "8/17", "box": [97, 13, 140, 20]}
+        self.saved = dict(vars(self.state), updated_at="2026-12-30 19:51:12", last_frame=self.last.name,
+                          result="需要处理", phase="等待画面", settlement_requested=False, pid=12132,
+                          reason="当前画面连续 35 秒未能识别，已停止并保存截图", start_difficulty="2.75")
+        intro = [{"text": "抵达层数-减负层", "box": [97, 13, 140, 20]}]
+        (previous / "1-floor0.json").write_text(json.dumps(intro), encoding="utf8")
+        self.last.write_text(json.dumps(self.raw), encoding="utf8")
+        Image.new("RGB", (1280, 720)).save(self.last.with_suffix(".png"))
+        self.check = Mock(return_value=[self.floor, *self.raw])
+        self.exited = self.enterContext(patch("agent.custom.utils.ElysianContinuity._process_exited",
+                                              return_value=True))
+
+    def resume(self, **changes):
+        data = self.saved | changes
+        (self.last.parent / "state.json").write_text(json.dumps(data), encoding="utf8")
+        return resume_origin(self.output, self.state, ((self.state.floor, 17), 7700, 1460),
+                             "遍历", recheck_hud=self.check)
+
+    def test_timeout_rechecks_only_original_image_and_keeps_raw_ocr(self):
+        self.assertEqual(self.resume(), ("20261230-194555", True, "2.75", None))
+        self.check.assert_called_once_with(self.last.with_suffix(".png"), self.raw)
+        self.assertEqual(json.loads(self.last.read_text("utf8")), self.raw)
+        for wrong in ([], [dict(self.floor, text="9/17"), *self.raw],
+                      [self.floor, self.raw[0], dict(self.raw[1], text="1459")]):
+            self.check.return_value = wrong
+            self.assertIsNone(self.resume())
+        self.check = None
+        self.assertIsNone(self.resume())
+
+    def test_timeout_rejects_other_stops_unconfirmed_run_and_conflicting_original_hud(self):
+        self.exited.return_value = False
+        self.assertIsNone(self.resume())
+        self.exited.return_value = True
+        for change in (dict(last_frame="1-floor0.json"), dict(settlement_requested=True),
+                       dict(reason="未知错误"), dict(phase="战斗"), dict(result="已停止"),
+                       dict(updated_at="2026-12-30 19:53:00"), dict(role_verified=False),
+                       dict(build_verified=False), dict(role="其他角色"), dict(acquired=["「遍历」的祝福+"])):
+            self.assertIsNone(self.resume(**change), change)
+        self.state.floor = 17
+        self.assertIsNone(self.resume(floor=17))
+        self.state.floor = 8
+        for items in ([self.raw[0]], [dict(self.raw[0], text="得分7699"), self.raw[1]],
+                      [self.raw[0], dict(self.raw[1], text="1461")], [*self.raw, self.floor],
+                      [*self.raw, dict(self.floor, text="直接结算")]):
+            self.last.write_text(json.dumps(items), encoding="utf8")
+            self.assertIsNone(self.resume())
+        self.last.write_text(json.dumps(self.raw), encoding="utf8")
+        self.last.with_suffix(".png").unlink()
+        self.assertIsNone(self.resume())
+        self.check.assert_not_called()
 
 
 class ReducedEntryTests(unittest.TestCase):
@@ -80,6 +151,18 @@ class ReducedEntryTests(unittest.TestCase):
                     self.assertEqual(self.routes(RESUME), [STAGE])
                     self.assertEqual(self.routes(sync), [DEEP])
 
+    def test_optional_progress_node_uses_bound_resource_without_probing_missing_data(self):
+        self.load()
+        tw = "往世乐土-未完成进度检测"
+        context = SimpleNamespace(tasker=SimpleNamespace(resource=self.resource), get_node_data=Mock())
+        self.assertFalse(has_resource_node(context, tw))
+        self.assertTrue(self.resource.post_bundle(ASSETS / "resource/resource_tw").wait().status.succeeded)
+        self.assertTrue(has_resource_node(context, tw))
+        context.get_node_data.assert_not_called()
+        legacy = SimpleNamespace(get_node_data=Mock(return_value={"action": "DoNothing"}))
+        self.assertTrue(has_resource_node(legacy, tw))
+        legacy.get_node_data.assert_called_once_with(tw)
+
     def test_traditional_progress_is_preserved_with_or_without_a_role(self):
         self.load()
         self.assertTrue(self.resource.post_bundle(ASSETS / "resource/resource_tw").wait().status.succeeded)
@@ -123,7 +206,9 @@ class ReducedEntryTests(unittest.TestCase):
             verify = "往世乐土-确认减负战斗说明"
             self.assertEqual(self.routes(name), [verify, REDUCED, REDUCED + "-文字"])
             self.assertEqual([item["name"] for item in node["on_error"]], ["往世乐土-未确认减负战斗"])
-        self.assertEqual(self.resource.get_node_data("往世乐土-未确认减负战斗")["action"]["type"], "StopTask")
+        failed = self.resource.get_node_data("往世乐土-未确认减负战斗")
+        self.assertEqual(failed["action"]["type"], "Custom")
+        self.assertTrue(failed["action"]["param"]["custom_action_param"]["failure"])
         self.assertEqual(self.routes(verify), ["往世乐土-已进入三位导航界面"])
         self.assertIn("减负战斗说明", self.resource.get_node_data(verify)["recognition"]["param"]["expected"])
         ocr = self.resource.get_node_data(REDUCED + "-文字")["recognition"]["param"]

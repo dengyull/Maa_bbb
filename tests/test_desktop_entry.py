@@ -81,6 +81,20 @@ class DesktopEntryTests(unittest.TestCase):
                 self.assertEqual(notice["custom_action"], "Notice")
                 self.assertEqual(notice["custom_action_param"]["action"], "set_crystal")
 
+    def test_startup_overrides_keep_ad_guard_before_bridge(self):
+        for pack in ("resource_bilibili", "resource_win32", "resource_tw"):
+            with self.subTest(pack=pack):
+                resource = Resource()
+                for layer in ("base", pack):
+                    self.assertTrue(resource.post_bundle(ROOT / layer).wait().succeeded)
+                chain = resource.get_node_data("启动并进入游戏")["next"]
+                names = [item["name"] for item in chain]
+                i = names.index(BRIDGE)
+                self.assertEqual(names[i-2:i], ["舰桥-关闭活动广告", "舰桥-等待活动广告消失"])
+                wait = resource.get_node_data("舰桥-等待活动广告消失")["next"]
+                self.assertEqual(wait[0]["name"], "舰桥-关闭活动广告")
+                self.assertTrue(wait[0]["jump_back"])
+
     def test_title_requires_entry_prompt_in_logged_region(self):
         params = self.resource.get_node_data(TITLE)["recognition"]["param"]
         x, y, w, h = params["roi"]
@@ -114,6 +128,14 @@ class DesktopEntryTests(unittest.TestCase):
                 self.screen.stamp(ATTACK, 540, 510)
                 self.assertEqual(self.replay(), BRIDGE)
                 self.assertEqual(self.screen.events, [("down", 0, 640, 360), ("up", 0)] * count)
+
+    def test_darkened_bridge_behind_overlay_is_not_home(self):
+        self.screen.stamp(ATTACK, 1100, 330)
+        self.screen.stamp(HOME, 1000, 635)
+        self.screen.stamp(ICON, 955, 350)
+        self.screen.frame //= 3
+        self.assertEqual(self.replay(), "未命中")
+        self.assertFalse(self.screen.events)
 
     def test_bridge_fallback_requires_both_controls_without_clicking(self):
         self.assertEqual(self.replay(), "未命中")

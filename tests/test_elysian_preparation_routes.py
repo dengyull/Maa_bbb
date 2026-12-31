@@ -14,9 +14,11 @@ import numpy as np
 from PIL import Image
 
 from agent.custom.action import ElysianPreparation as preparation
+from agent.custom.action.ElysianFallback import SIGN_IN, SIGN_ROUTES
 from agent.custom.action.ElysianIntegration import (
     DEEP_NODE, DEPLOY_NODE, EFFECTS_NODE, PREPARE_FAILED, TEAM_NODE, ElysianConfigure,
-    mark_difficulty_verified, setting,
+    COIN_CHECK, COIN_LOBBY, COIN_NEXT, COIN_STOP, REWARD_ENDS,
+    mark_difficulty_verified, plan_coin_round, setting,
 )
 from agent.custom.utils.ElysianDifficulty import DIFFICULTIES
 from agent.custom.utils.CharacterProfiles import CHARACTER_PROFILES
@@ -24,6 +26,7 @@ from agent.custom.utils.CharacterProfiles import CHARACTER_PROFILES
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 ROLE = "往世乐土-关内角色"
+GOAL = "往世乐土-运行目标"
 DIFFICULTY = "往世乐土-挑战难度"
 STAGE = "乐土关内-接管"
 ENTRY = "往世乐土-开始任务层"
@@ -110,6 +113,149 @@ class PreparationRouteTests(unittest.TestCase):
 
     def routes(self, name):
         return [item["name"] for item in self.resource.get_node_data(name)["next"]]
+
+    def test_goal_default_and_switching_tasks_on_one_resource(self):
+        self.assertIn(GOAL, self.gui["task"][0]["option"])
+        self.assertEqual(self.gui["option"][GOAL]["default_case"], "通关一次")
+        for packs in ((), ("resource_win32",), ("resource_win32", "resource_win32_jp"), ("resource_tw",)):
+            with self.subTest(packs=packs):
+                self.load(*packs)
+                self.select(ROLE, "一客逍游")
+                self.select(DIFFICULTY, "2.75")
+                self.configure()
+                original = {n: self.resource.get_node_data(n)["next"] for n in REWARD_ENDS}
+                for n in REWARD_ENDS:
+                    self.assertNotIn(SIGN_IN, self.routes(n))
+                    for item in SIGN_ROUTES:
+                        self.assertEqual(self.routes(n).count(item.removeprefix("[JumpBack]")), 1)
+                self.assertEqual(self.routes(STAGE), ["往世乐土-打完领奖-按住alt"])
+                self.assertNotIn(COIN_CHECK, self.routes("往世乐土-入口分流"))
+                self.select(GOAL, "通关后刷满乐土币")
+                for _ in range(2):
+                    self.configure()
+                    for n in REWARD_ENDS:
+                        self.assertEqual(self.routes(n).count(COIN_LOBBY), 1)
+                        self.assertLess(self.routes(n).index(COIN_LOBBY), self.routes(n).index("乐土币-从舰桥返回"))
+                        self.assertLess(self.routes(n).index("往世乐土-打完领奖-乐土币刷满了"), self.routes(n).index(COIN_LOBBY))
+                    self.assertEqual(setting(self.resource, DEEP_NODE)["difficulty"], "2.75")
+                    self.assertEqual(self.routes(STAGE), ["往世乐土-打完领奖-按住alt"])
+                self.assertTrue(mark_difficulty_verified(self.resource, "2.75"))
+                self.assertTrue(self.resource.override_pipeline(plan_coin_round(self.resource, (100, 1000))))
+                self.assertEqual(setting(self.resource, TEAM_NODE),
+                                 dict(step="team", role="一客逍游", difficulty="1.75", verified=False))
+                self.assertEqual(setting(self.resource, STAGE)["role"], "一客逍游")
+                self.assertEqual(self.routes(STAGE), [COIN_LOBBY])
+                self.assertEqual(self.routes(COIN_NEXT), [DEEP_NODE])
+                self.assertIn("往世乐土-点击减负战斗", self.routes(DEEP_NODE))
+                self.assertNotIn("往世乐土-点击普通战斗", self.routes(DEEP_NODE))
+                self.assertNotIn(TEAM_NODE, self.routes(DEEP_NODE))
+                self.assertTrue(mark_difficulty_verified(self.resource, "1.75"))
+                self.select(GOAL, "仅刷满乐土币")
+                self.configure()
+                entry = self.routes("往世乐土-入口分流")
+                self.assertIn(COIN_CHECK, entry)
+                self.assertNotIn(TEAM_NODE, entry)
+                self.assertNotIn(STAGE, entry)
+                self.assertFalse(self.resource.get_node_data(DEPLOY_NODE)["enabled"])
+                self.assertNotIn("previous", setting(self.resource, COIN_CHECK))
+                self.select(GOAL, "通关一次")
+                self.configure()
+                self.assertNotIn(COIN_CHECK, self.routes("往世乐土-已进入往世乐土"))
+                self.assertEqual(self.routes(STAGE), ["往世乐土-打完领奖-按住alt"])
+                for n in REWARD_ENDS:
+                    self.assertEqual(self.resource.get_node_data(n)["next"], original[n])
+                self.assertEqual(setting(self.resource, DEEP_NODE)["difficulty"], "2.75")
+
+    def test_coins_full_stale_and_unsafe_data_never_arm_launch(self):
+        self.load("resource_win32", "resource_win32_jp")
+        self.select(ROLE, "一客逍游")
+        self.select(GOAL, "仅刷满乐土币")
+        self.configure()
+        for drops, previous in ((None, None), ((150, 1000), [150, 1000]),
+                                ((20, 1000), [360, 1000]), ((1000, 2000), [850, 1000]),
+                                ((2000, 2000), [850, 1000])):
+            with self.subTest(drops=drops), self.assertRaises(ValueError):
+                plan_coin_round(self.resource, drops, previous)
+        self.assertEqual(plan_coin_round(self.resource, (1000, 1000)),
+                         {COIN_NEXT: {"next": ["乐土币-已满"]}})
+        self.assertFalse(self.resource.get_node_data(TEAM_NODE)["enabled"])
+        self.assertEqual(self.routes(COIN_NEXT), [COIN_STOP])
+        for reward in REWARD_ENDS:
+            self.assertNotIn(COIN_LOBBY, self.routes(reward))
+        self.select(GOAL, "通关后刷满乐土币")
+        self.select("往世乐土-接管方式", "仅接管当前局")
+        self.configure()
+        self.assertNotIn(COIN_LOBBY, self.routes(REWARD_ENDS[0]))
+        with self.assertRaises(ValueError):
+            plan_coin_round(self.resource, (0, 1000))
+        self.select("往世乐土-接管方式", "自动识别")
+        self.select("往世乐土-试跑范围", "前三层后首店即停")
+        self.configure()
+        self.assertFalse(self.routes(STAGE))
+        with self.assertRaises(ValueError):
+            plan_coin_round(self.resource, (0, 1000))
+
+    def test_coin_routes_use_native_context_while_screens_stay_guarded(self):
+        ctx = Mock()
+        ctx.tasker.stopping = False
+        ctx.get_node_data.return_value = {}
+        guarded = Mock()
+        guarded.tasker.stopping = False
+        argv = SimpleNamespace(custom_action_param={"step": "coins"})
+        with (patch.object(preparation, "Logger"),
+              patch("agent.custom.utils.ElysianFocus.guard_preparation", return_value=guarded),
+              patch.object(preparation, "read_weekly_drops", return_value=(1000, 1000)) as read,
+              patch.object(preparation, "plan_coin_round", return_value={}) as plan):
+            self.assertTrue(preparation.ElysianPreparation().run(ctx, argv))
+        self.assertIs(read.call_args.args[0].context, guarded)
+        plan.assert_called_once_with(ctx, (1000, 1000), None)
+        ctx.override_pipeline.assert_called_once_with({})
+
+    def test_coin_task_rechecks_drops_and_difficulty_each_round_in_maa(self):
+        self.load("resource_win32", "resource_win32_jp")
+        self.select(ROLE, "一客逍游")
+        self.select(GOAL, "仅刷满乐土币")
+        self.configure()
+        self.assertTrue(self.resource.register_custom_action("ElysianPreparation", preparation.ElysianPreparation()))
+        self.assertTrue(self.resource.register_custom_action("ElysianConfigure", ElysianConfigure()))
+        screen = BlankScreen()
+        self.assertTrue(screen.post_connection().wait().succeeded)
+        tasker = Tasker()
+        self.assertTrue(tasker.bind(self.resource, screen))
+        # 真实任务上下文中循环。仅替代外部画面、输入和一局的战斗耗时。
+        reduced = "往世乐土-点击减负战斗"
+        confirm = "往世乐土-确认减负战斗说明"
+        done = "乐土币-已满"
+        overrides = {name: {"pre_delay": 0, "post_delay": 0, "timeout": 200,
+                            "recognition": "DirectHit", "rate_limit": 0}
+                     for name in (COIN_CHECK, COIN_NEXT, COIN_STOP, DEEP_NODE, TEAM_NODE,
+                                  DEPLOY_NODE, reduced, confirm, STAGE, COIN_LOBBY, done)}
+        for name in (EFFECTS_NODE, "乐土战前-同步增益", "往世乐土-点击减负战斗-文字"):
+            overrides[name] = {"recognition": "DirectHit", "inverse": True}
+        for name in (reduced, STAGE, DEPLOY_NODE):
+            overrides[name]["action"] = "DoNothing"
+        overrides[DEPLOY_NODE]["next"] = [STAGE]
+        overrides[COIN_LOBBY]["next"] = [COIN_CHECK]
+        overrides[done]["next"] = []
+        overrides[COIN_CHECK]["max_hit"] = 6
+        for sequence, rounds, end in (([1000], 0, done), ([0, 280, 560, 840, 1000], 4, done),
+                                      ([120, 120], 1, COIN_STOP), ([None], 0, COIN_STOP)):
+            with (self.subTest(sequence=sequence), patch.object(preparation, "Logger"),
+                  patch.object(preparation, "read_weekly_drops",
+                               side_effect=[(v, 1000) if v is not None else None for v in sequence]),
+                  patch.object(preparation, "select_difficulty", side_effect=lambda ui, v: v or "2.75") as difficulty,
+                  patch.object(preparation, "choose_armor") as armor):
+                job = tasker.post_task(COIN_CHECK, overrides).wait()
+                names = [n.name for n in job.get().nodes]
+                self.assertEqual(job.succeeded, end == done)
+                self.assertEqual(names[-1], end, names)
+                self.assertEqual(names.count(STAGE), rounds)
+                self.assertEqual(names.count(reduced), rounds)
+                choices = [""] + ["1.75"] * rounds if rounds else []
+                if rounds and end == done:
+                    choices.append("2.75")
+                self.assertEqual([c.args[1] for c in difficulty.call_args_list], choices)
+                self.assertEqual([c.args[1] for c in armor.call_args_list], ["一客逍游"] * rounds)
 
     def test_effects_overlay_precedes_background_with_and_without_role(self):
         for overlays in ((), ("resource_win32", "resource_tw")):
@@ -305,7 +451,7 @@ class PreparationRouteTests(unittest.TestCase):
                     action.side_effect = RuntimeError("无法确认")
                 overrides[ENTRY]["next"] = [start]
                 job = tasker.post_task(ENTRY, overrides).wait()
-                self.assertTrue(job.succeeded)
+                self.assertEqual(job.succeeded, expected == DEPLOY_NODE)
                 names = [n.name for n in job.get().nodes]
                 self.assertEqual(names[-1], expected)
                 self.assertNotIn(DEPLOY_NODE, names[:-1])

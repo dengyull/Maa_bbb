@@ -380,6 +380,8 @@ class ElysianBuffSync(CustomAction):
         self.delay = threading.Event()
         self.logger = Logger("战前增益", context)
         try:
+            from ..utils.ElysianFocus import guard_preparation
+            self.context = guard_preparation(context)
             raw = argv.custom_action_param
             params = json.loads(raw) if isinstance(raw, str) else raw
             targets = params.get("targets", [])

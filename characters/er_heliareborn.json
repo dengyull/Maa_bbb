@@ -7,6 +7,8 @@
     "opening": ["support_1", "support_2"],
     "cycle": ["weapon", "weapon", "weapon"],
     "interval_ms": 220,
+    "desktop_ultimate": true,
+    "branch_hold_ms": 1300,
     "support_interval_s": 30,
     "elysian_support": true,
     "signet_plan": {

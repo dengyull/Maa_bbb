@@ -2200,7 +2200,7 @@
             "default_case": "No",
             "label": "乐土币刷上限后停止",
             "icon": "./resource/base/image/任务图标/克莱茵打灰/锈蚀之徽.png",
-            "description": "不与重复执行冲突",
+            "description": "独立刷币时可选择浅层序列的安全难度，设置重复次数或无限刷取。识别到锈蚀之徽掉落已达上限的提示后停止，有限次数用完也会停止。开启出击后交棒时，由往世乐土任务接管通关流程。",
             "type": "switch",
             "cases": [
                 {
@@ -2208,9 +2208,6 @@
                     "pipeline_override": {
                         "克莱茵打灰-通用-乐土币刷满了": {
                             "action": "StopTask"
-                        },
-                        "乐土刷级-浅层序列-已进入序列难度选择界面-次数结束": {
-                            "enabled": false
                         }
                     }
                 },

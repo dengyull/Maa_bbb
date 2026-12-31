@@ -100,17 +100,36 @@ def preview_matches(text, role, portrait):
     return portrait == role and key in PREVIEW_ERRORS.get(role, ())
 
 
-def require_picker(ui, *, filled=False):
+def _picker_visible(ui, *, filled=False):
     buttons = ''.join(item["text"] for item in ui.read([835, 625, 445, 91]))
     if "确定队伍" in buttons or "確定隊伍" in buttons:
         if "角色详情" in buttons or "角色詳情" in buttons:
-            return
+            return True
         # 点击当前角色会清空队长位，此时没有“角色详情”。可以重新选人，不能提交。
         if not filled and visible_cards(ui.frame):
             preview = preview_text(ui.read(PREVIEW))
             if "队长" in preview or "隊長" in preview:
-                return
-    raise RuntimeError("无法确认出战位选人页面")
+                return True
+    return False
+
+
+def require_picker(ui, *, filled=False):
+    if not _picker_visible(ui, filled=filled):
+        raise RuntimeError("无法确认出战位选人页面")
+
+
+def _open_picker(ui):
+    # 初入队伍页时按钮可能还在过渡。每次只点主战卡内部，不点支援位。
+    ui.wait(.5)
+    require_team(ui)
+    ui.tap(112, 320, 1.4)
+    for i, (x, y) in enumerate(((145, 365), (96, 268), (132, 312)), 1):
+        if _picker_visible(ui):
+            return
+        require_team(ui)
+        ui.log(f"仍在战前队伍页，重新打开出战位（{i}/3）")
+        ui.tap(x, y, 1.4, hold=.25)
+    require_picker(ui)
 
 
 def verify_card(ui, role, x, y):
@@ -141,14 +160,7 @@ def select_in_picker(ui, role, *, just_opened=False):
     for start, end in ((548, 226), (209, 531)):
         previous = None
         for _ in range(12):
-            try:
-                require_picker(ui)
-            except RuntimeError:
-                # 桌面端第一下可能没有打开出战位。仅在仍能识别队伍页时重试一次。
-                if not just_opened:
-                    raise
-                require_team(ui)
-                ui.tap(112, 320, 1.4)
+            if not just_opened:
                 require_picker(ui)
             just_opened = False
             frame = ui.frame
@@ -172,7 +184,7 @@ def select_in_picker(ui, role, *, just_opened=False):
                 if tapped:
                     ui.tap(x, y, .52)
                 if verify_card(ui, role, x, y):
-                    return
+                    return x, y
                 # 前台桌面控制器偶尔漏点。只补点尚未选中、位置未变的同一张卡。
                 # 点已选中的卡会把它取消，预览漏字时也不能再点。
                 if tapped and name == role:
@@ -185,7 +197,7 @@ def select_in_picker(ui, role, *, just_opened=False):
                         if not selected(ui.frame, x, y):
                             ui.tap(x + dx, y + dy, .65)
                         if verify_card(ui, role, x, y):
-                            return
+                            return x, y
                 if name == role:
                     raise RuntimeError(f"{role} 的头像与预览未能同时确认")
                 require_picker(ui)
@@ -199,11 +211,109 @@ def require_team(ui):
         raise RuntimeError("未能确认战前队伍页")
 
 
-def choose_armor(ui, role):
-    require_team(ui)
-    ui.tap(112, 320, 1.4)
-    select_in_picker(ui, role, just_opened=True)
-    # 确定队伍与下一页的开始战斗位置重叠，只有在选人页才允许单击一次。
+def _same_picker(frame, rows, role, card):
+    """同帧检查原位选中标记、角色预览和两个按钮，不接受过渡页。"""
+    details = confirm = False
+    for item in rows:
+        x, y, w, h = item["box"]
+        cx, cy = x + w / 2, y + h / 2
+        text = item["text"].strip()
+        if "开始战斗" in text or "開始戰鬥" in text:
+            return False
+        if 640 <= cy <= 690:
+            details |= 860 <= cx <= 1055 and text in ("角色详情", "角色詳情")
+            confirm |= 1065 <= cx <= 1265 and text in ("确定队伍", "確定隊伍")
+    return (details and confirm and selected(frame, *card)
+            and preview_matches(preview_text(rows), role, portrait_name(frame, *card)))
+
+
+def _confirm_team(ui, role, card):
+    # 下一页的“开始战斗”与本页按钮重叠。先等切页，补点前重新取两帧独立证据。
     require_picker(ui, filled=True)
+    if not selected(ui.frame, *card):
+        raise RuntimeError("提交前出战位选中标记已消失")
     ui.tap(1164, 667, 1.5)
-    require_team(ui)
+    for attempt in range(3):
+        consecutive = 0
+        for poll in range(5):
+            # 正常切页只做一次模板匹配，只有迟迟没切页时才读取额外的 OCR。
+            if poll:
+                ui.wait(.35)
+            if poll and attempt < 2:
+                rows = ui.read([610, 556, 670, 160])
+            else:
+                ui.capture()
+                rows = []
+            team = ui.context.run_recognition("往世乐土-已进入三位导航界面", ui.frame)
+            if team and team.hit:
+                return
+            if team is not None and _same_picker(ui.frame, rows, role, card):
+                consecutive += 1
+            else:
+                consecutive = 0
+            if consecutive == 2:
+                ui.log(f"仍在选人页，已复核 {role} 和选中标记，补点确定队伍（{attempt+1}/2）")
+                ui.tap(1146 if attempt == 0 else 1182, 667, 1.5, hold=.26)
+                break
+        else:
+            break
+    raise RuntimeError("未能确认战前队伍页，停止出击")
+
+
+def choose_armor(ui, role):
+    _open_picker(ui)
+    card = select_in_picker(ui, role, just_opened=True)
+    _confirm_team(ui, role, card)
+
+
+def _verified_picker(ui, role):
+    rows = ui.read()
+    cards = [p for p in visible_cards(ui.frame)
+             if selected(ui.frame, *p) and portrait_name(ui.frame, *p) == role
+             and _same_picker(ui.frame, rows, role, p)]
+    return cards[0] if len(cards) == 1 else None
+
+
+def _reduced_back(ui):
+    rows = ui.read()
+    team = ui.context.run_recognition("往世乐土-已进入三位导航界面", ui.frame)
+    if not team or not team.hit:
+        return None
+    if not any("返回" in r["text"] and r["box"][0] < 100 and r["box"][1] < 60 for r in rows):
+        return None
+    if not any(r["text"].strip() in ("开始战斗", "開始戰鬥") and r["box"][0] > 900
+               and r["box"][1] > 570 for r in rows):
+        return None
+    # 游戏时长提醒可能正好盖住说明标题。正文的减负层和第 8 层须同时可见。
+    body = "".join(r["text"] for r in rows if r["box"][0] > 605 and 125 <= r["box"][1] < 310)
+    body = body.translate(str.maketrans("減負層", "减负层"))
+    title = ui.context.run_recognition("往世乐土-确认减负战斗说明", ui.frame)
+    if not ((title and title.hit) or ("减负层" in body and "第8层" in body)):
+        return None
+    back = ui.context.run_recognition("点击左上角返回", ui.frame)
+    if back and back.hit:
+        x, y, w, h = back.box
+        if 0 < x+w/2 < 130 and 0 < y+h/2 < 65:
+            return x+w/2, y+h/2
+    return None
+
+
+def return_to_deep(ui, role, picker):
+    """冷启动不能沿用上次核验过的倍率。只退回深层序列，出击仍须走完整设置流程。"""
+    if picker:
+        card = _verified_picker(ui, role)
+        ui.wait(.35)
+        if not card or _verified_picker(ui, role) != card:
+            raise RuntimeError("无法复核原主战位选中标记、头像和预览，未提交队伍")
+        ui.log(f"已复核减负选人页 {role}，恢复队伍设置")
+        _confirm_team(ui, role, card)
+    previous = None
+    for _ in range(6):
+        point = _reduced_back(ui)
+        if point and previous and max(abs(a-b) for a, b in zip(point, previous)) <= 8:
+            ui.log("已复核减负说明与返回按钮，退回深层序列重新核对战前设置")
+            ui.tap(*point, 1.4)
+            return
+        previous = point
+        ui.wait(.35)
+    raise RuntimeError("未确认减负队伍页和返回按钮，未出击")

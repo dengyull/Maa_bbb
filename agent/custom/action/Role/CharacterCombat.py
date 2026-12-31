@@ -3,11 +3,17 @@ import json
 import math
 import re
 import time
+from collections import deque
 
 import numpy as np
 from maa.custom_action import CustomAction
 from ...utils import DesktopInput, MoveInput
+from ...utils.ElysianFocus import check_combat_focus
 from ...utils.CoralieDragonVision import read_dragon_hud
+from ...utils.ElysianHeliaHud import helia_hud
+from ...utils.ElysianBianli import BianliCast, energy as bianli_energy
+from ...utils.ElysianPeregrineHud import peregrine_hud
+from ...utils.PeregrineRotation import PeregrineRotation
 from ...utils.CharacterProfiles import CHARACTER_PROFILES, MUMU_TOUCH_ACTIONS
 
 # 安卓端（模拟器）只能走触摸坐标；桌面端资源包会提供 角色战斗-按键-<动作> 节点改用键码。
@@ -21,6 +27,8 @@ DESKTOP_HUD_TTL_S = 0.5
 _SUSTAIN_ATTACK = object()
 _DRAGON = object()
 _MEI = object()
+_HELIA = object()
+_PEREGRINE = object()
 # 短按必杀后有一段全屏演出，此时只观察，不能抢按武器打断喷吐。
 DRAGON_PROMPT_WAIT_S = 2.4
 DRAGON_BURST_S = 2.8
@@ -41,7 +49,7 @@ def support_charged(text):
     return bool(re.fullmatch(r"([1-9]\d{1,3})[/47]\1", value))
 
 
-def keyboard_ultimate_ready(image, *, huashang=False):
+def keyboard_ultimate_ready(image, *, huashang=False, check_controls=True):
     """遍历、华裳和悬光的纯键盘 I 图标。能量充足时必杀仍可能在冷却。"""
     if getattr(image, "shape", ()) != (720, 1280, 3):
         return False
@@ -49,7 +57,7 @@ def keyboard_ultimate_ready(image, *, huashang=False):
     if np.count_nonzero(image[596:601, 1200:1216].max(axis=2) < 155) < 35:
         return False
     # 武器连招的部分动作中 I 仍亮而 U、J 同时灰掉，先等动作恢复。
-    if (np.count_nonzero(image[559:606, 1096:1143].min(axis=2) > 210) < 90
+    if (check_controls and np.count_nonzero(image[559:606, 1096:1143].min(axis=2) > 210) < 90
             and np.count_nonzero(image[628:675, 1179:1226].min(axis=2) > 210) < 90):
         return False
     button = image[518:591, 1170:1243].astype(np.int16)
@@ -94,10 +102,18 @@ def support_disabled(context, image):
 
 
 class CharacterCombat(CustomAction):
-    def __init__(self, stop_event=None, dragon_trace=None):
+    def __init__(self, stop_event=None, dragon_trace=None, helia_trace=None, peregrine_trace=None):
         super().__init__()
         self.stop_event = stop_event
+        self.recent_actions = deque(maxlen=10)
         self.dragon_trace = dragon_trace
+        self.helia_trace = helia_trace
+        self.peregrine_trace = peregrine_trace
+        self.peregrine_floor = None
+        self.helia_weapons = 0
+        self.helia_weapon_at = None
+        self.helia_floor = None
+        self.bianli_pending = None
         self.input_nodes = {}
         self.input_task = None
         self.entry_progress = {}
@@ -115,6 +131,13 @@ class CharacterCombat(CustomAction):
         self.hold_params = None
         self.hold_release = True
         self.hold_at = 0.0
+
+    def _action_sent(self, action, result):
+        """战败回顾只保留成功下发的动作，每次补按单独计入。"""
+        if not result or not result.success:
+            return False
+        self.recent_actions.append(action)
+        return True
 
     @staticmethod
     def _is_desktop(context):
@@ -141,6 +164,7 @@ class CharacterCombat(CustomAction):
         return False
 
     def _stopped(self, context):
+        check_combat_focus(context)
         return context.tasker.stopping or (self.stop_event is not None and self.stop_event.is_set())
 
     def _wait(self, context, seconds):
@@ -255,11 +279,28 @@ class CharacterCombat(CustomAction):
         mei = variant == "elysian_mei" and desktop and self._weapon_ultimate_keyboard(context)
         if mei:
             actions = [_MEI]
+        helia = variant == "elysian_heliareborn" and self.helia_keyboard(context)
+        if helia:
+            if self.helia_floor != (key, floor):
+                self.helia_floor = (key, floor)
+                self.helia_weapons = 0
+                self.helia_weapon_at = None
+            actions = [_HELIA]
+        peregrine = variant == "elysian_peregrinesword" and self.peregrine_keyboard(context)
+        if peregrine:
+            if self.peregrine_floor != (key, floor):
+                self.peregrine_floor = (key, floor)
+                self.peregrine = PeregrineRotation(profile["desktop_ultimate_cost"])
+            capacity = params.get("sp_capacity")
+            if isinstance(capacity, int) and 100 <= capacity <= 999:
+                self.peregrine.capacity = capacity
+            actions = [_PEREGRINE]
         ring_interval = profile.get("star_ring_interval_s", 18)
         now = time.monotonic()
         keyboard_ult = (variant in ("elysian_bianli", "elysian_huashang") and desktop
                         and self._weapon_ultimate_keyboard(context))
         huashang = keyboard_ult and variant == "elysian_huashang"
+        bianli = keyboard_ult and variant == "elysian_bianli"
         ultimate = profile.get("ultimate") or (keyboard_ult and profile.get("desktop_ultimate"))
         # 华裳保留能量给黄金，每层最多用一次必杀。读数不完整时继续武器循环。
         if huashang:
@@ -291,11 +332,24 @@ class CharacterCombat(CustomAction):
                                           or completed < len(entry)):
             if not self.release(context):
                 return False
+        pending = self.bianli_pending
+        if pending and (not bianli or (pending.key, pending.floor) != (key, floor)
+                        or time.monotonic() - pending.started > 10):
+            pending.log("unknown", "expired_or_new_floor")
+            self.bianli_pending = pending = None
         image = self._battle_frame(context)
         if image is None:
             return True
-        if (adaptive or huashang or mei) and self._refresh_gate(context, image):
+        if (adaptive or keyboard_ult or mei or helia or peregrine) and self._refresh_gate(context, image):
+            if pending:
+                pending.log("unknown", "gate")
+                self.bianli_pending = None
             return True
+        if pending:
+            self.bianli_pending = None
+            image = self._bianli_verify(context, pending, image, resumed=True)
+            if image is None:
+                return not self._stopped(context)
         if adaptive:
             if read_dragon_hud(image).hold:
                 actions = [_DRAGON]  # 喷吐中不插入助战。
@@ -320,18 +374,29 @@ class CharacterCombat(CustomAction):
                 continue
             # 复用预检帧。桌面端在长连招中途和读取助战充能前重新确认 HUD。
             if index and actions[index - 1] is not _SUSTAIN_ATTACK and (
-                    not desktop or action is _DRAGON or action is _MEI or action == "elysian_support"
+                    not desktop or action is _DRAGON or action is _MEI or action is _HELIA
+                    or action is _PEREGRINE or action == "elysian_support"
                     or (keyboard_ult and action == "ultimate")
                     or time.monotonic() - checked_at >= DESKTOP_HUD_TTL_S):
                 image = self._battle_frame(context)
-                if image is None or (huashang and self._refresh_gate(context, image)):
+                if image is None or (keyboard_ult and self._refresh_gate(context, image)):
                     return True
                 checked_at = time.monotonic()
             if keyboard_ult and action == "ultimate":
                 if not keyboard_ultimate_ready(image, huashang=huashang):
                     continue  # 未亮不记冷却，下一轮重新判断，武器技继续。
+                if bianli:
+                    image = self._bianli_ultimate(context, key, floor, image, delays["ultimate"] / 1000)
+                    if image is None:
+                        return not self._stopped(context)
+                    checked_at = time.monotonic()
+                    continue
             if action is _DRAGON:
                 return self._dragon_burst(context, profile, image)
+            if action is _PEREGRINE:
+                return self._peregrine_combo(context, image, profile)
+            if action is _HELIA:
+                return self._helia_combo(context, profile, image, (key, floor))
             if action is _MEI:
                 return self._mei_combo(context, profile, image)
             if action is _SUSTAIN_ATTACK:
@@ -356,6 +421,7 @@ class CharacterCombat(CustomAction):
             if action == "movement":
                 if not self._move_short(context, key, profile):
                     return False
+                self.recent_actions.append(action)
                 self.movement_at[key] = time.monotonic()
             elif action in TIMED_HOLDS:
                 if not self._timed_hold(context, action, profile):
@@ -372,7 +438,7 @@ class CharacterCombat(CustomAction):
                     })
                 else:
                     result = context.run_action(node)
-                if not result or not result.success:
+                if not self._action_sent(action, result):
                     return False
             print(f"CharacterCombat: {role}/{variant} {action}", flush=True)
             if index < len(pending_entry):
@@ -400,7 +466,7 @@ class CharacterCombat(CustomAction):
                     if self._stopped(context):
                         return False
                     retry = context.run_action(node)
-                    if not retry or not retry.success:
+                    if not self._action_sent(action, retry):
                         return False
                     self.ultimate_at[key] = time.monotonic()
                     print(f"CharacterCombat: {role}/{variant} 必杀仍亮，补按一次", flush=True)
@@ -410,6 +476,55 @@ class CharacterCombat(CustomAction):
             return False
         self.hold_release = False  # 动作跑完、战斗仍在：保持按住
         return True
+
+    def _bianli_verify(self, context, cast, image, *, resumed=False):
+        samples = []
+        for index in range(2):
+            if index:
+                if not self._wait(context, .16):
+                    cast.log("unknown", "stopped", samples)
+                    return None
+                image = self._battle_frame(context)
+            if self._stopped(context) or (image is not None and self._refresh_gate(context, image)):
+                cast.log("unknown", "stopped_or_gate", samples)
+                return None
+            if image is None or (sp := bianli_energy(image)) is None:
+                # 上次实测演出约 7 秒。交回关内流程处理，恢复后只查证，绝不补发旧指令。
+                if not resumed:
+                    self.bianli_pending = cast
+                cast.log("unknown" if resumed else "pending", "hud_hidden", samples)
+                return None
+            samples.append((sp, keyboard_ultimate_ready(image, check_controls=False),
+                            keyboard_ultimate_ready(image)))
+        result = cast.assess(samples, time.monotonic() - cast.started)
+        if result == "retry" and not resumed:
+            cast.log("retry_due", "still_ready", samples)
+            cast.attempt = 2
+            cast.before = samples[-1][0]
+        else:
+            cast.log("confirmed" if result == "confirmed" else "unknown",
+                     "sp_drop_and_dark" if result == "confirmed" else "no_consistent_change", samples)
+        return image
+
+    def _bianli_ultimate(self, context, key, floor, image, delay):
+        cast = BianliCast(key, floor, time.monotonic(), bianli_energy(image))
+        for attempt in (1, 2):
+            if self._stopped(context):
+                return None
+            result = context.run_action(self._input_node(context, "ultimate"))
+            if not self._action_sent("ultimate", result):
+                cast.log("unknown", "input_failed")
+                raise RuntimeError("时序之律者必杀输入失败")
+            self.ultimate_at[key] = time.monotonic()
+            cast.log("first" if attempt == 1 else "retry")
+            label = "ultimate" if attempt == 1 else "必杀仍亮，补按一次"
+            print(f"CharacterCombat: {key[1]}/{key[2]} {label}", flush=True)
+            if not self._wait(context, delay):
+                cast.log("unknown", "stopped")
+                return None
+            image = self._bianli_verify(context, cast, self._battle_frame(context))
+            if image is None or cast.attempt == attempt:
+                return image
 
     def weapon_ultimate_keyboard(self, context):
         return self._is_desktop(context) and self._weapon_ultimate_keyboard(context)
@@ -428,6 +543,250 @@ class CharacterCombat(CustomAction):
     def _refresh_gate(context, image):
         gate = context.run_recognition("乐土自动-刷新门", image)
         return bool(gate and gate.hit)
+
+    def peregrine_keyboard(self, context):
+        if not self.weapon_ultimate_keyboard(context):
+            return False
+        for name, code in (("dodge", 75), ("branch", 74)):
+            data = context.get_node_data(f"角色战斗-按键-{name}") or {}
+            action = data.get("action")
+            params = action.get("param", {}) if isinstance(action, dict) else data
+            if params.get("key") not in (code, [code]):
+                return False
+        return True
+
+    def _peregrine_observe(self, context, image=None):
+        if self._stopped(context):
+            return None
+        if image is None:
+            image = self._battle_frame(context)
+        if image is None or self._stopped(context) or self._refresh_gate(context, image):
+            return None
+        return peregrine_hud(image)
+
+    def _peregrine_record(self, action, reason, hud):
+        if self.peregrine_trace:
+            self.peregrine_trace(action, reason, hud, self.peregrine.capacity)
+
+    def _peregrine_combo(self, context, image, profile):
+        """每个动作后重读战场。短时间内没有可用技能时交还外层，检查结算与助战。"""
+        hud = self._peregrine_observe(context, image)
+        end = time.monotonic() + 4.
+        while hud is not None and time.monotonic() < end and not self._stopped(context):
+            action, reason = self.peregrine.choose(hud, time.monotonic())
+            if action == "branch":
+                self._peregrine_record("branch", reason, hud)
+                if not self._timed_hold(context, "branch", profile, self._peregrine_hold):
+                    return False
+                if not self._wait(context, .20):
+                    return False
+                hud = self._peregrine_observe(context)
+                spent = hud is not None and hud.sword_stacks is not None and hud.sword_stacks < 4
+                self._peregrine_record("released", "sword_spent" if spent else "unknown", hud)
+                continue
+            if action == "ultimate":
+                return self._peregrine_ultimate(context, hud, reason)
+            if action:
+                if self._stopped(context):
+                    return False
+                result = context.run_action(self._input_node(context, action))
+                if not self._action_sent(action, result):
+                    return False
+                self.peregrine.sent(action, time.monotonic())
+                self._peregrine_record(action, reason, hud)
+            # 截图和识别也会耗时，不再叠加整段固定循环的间隔。
+            if not self._wait(context, .12 if action else .075):
+                return False
+            hud = self._peregrine_observe(context)
+        return not self._stopped(context)
+
+    def _peregrine_hold(self, context, seconds):
+        """仅在四格满时按住 J。剑势消耗、战斗界面消失或任务停止时松手。"""
+        start = time.monotonic()
+        self.peregrine.sent("branch", start)
+        end = start + min(1.6, seconds)
+        while time.monotonic() < end:
+            if not self._wait(context, max(0., min(.18, end - time.monotonic()))):
+                return False
+            if time.monotonic() >= end:
+                break
+            hud = self._peregrine_observe(context)
+            if hud is None:
+                break
+            if (time.monotonic() - start >= .40 and hud.sword_stacks is not None
+                    and hud.sword_stacks < 4):
+                break
+        return not self._stopped(context)
+
+    def _peregrine_ultimate(self, context, before, reason):
+        # I 亮起不代表这次按键已经生效。持续亮起且能量未消耗时最多补一次。
+        for attempt in range(2):
+            if self._stopped(context):
+                return False
+            result = context.run_action(self._input_node(context, "ultimate"))
+            if not self._action_sent("ultimate", result):
+                return False
+            cast_at = time.monotonic()
+            self.peregrine.sent("ultimate", cast_at)
+            self._peregrine_record("retry" if attempt else "ultimate", reason, before)
+            dark = False
+            for delay in (.50, .25):
+                if not self._wait(context, delay):
+                    return False
+                after = self._peregrine_observe(context)
+                if after is None:
+                    self._peregrine_record("lost_hud", "stop", None)
+                    return not self._stopped(context)
+                if before.sp - after.sp >= .15:
+                    self._peregrine_record("sp_drop", "spent", after)
+                    return True
+                if dark and not after.ultimate:
+                    self._peregrine_record("dimmed", "cooldown", after)
+                    return True
+                dark = not after.ultimate
+            if (after.sword_stacks == 4 or not self.peregrine.can_cast(after)
+                    or time.monotonic() - cast_at > 1.65
+                    or after.hp < before.hp - .05):
+                break
+            before = after
+        self._peregrine_record("unconfirmed", "stop", after)
+        return not self._stopped(context)
+
+    def helia_keyboard(self, context):
+        """白矢只在已校准的纯键盘布局使用动态连招，分支必须确实映射到 J。"""
+        if not self.weapon_ultimate_keyboard(context):
+            return False
+        data = context.get_node_data("角色战斗-按键-branch") or {}
+        action = data.get("action")
+        params = action.get("param", {}) if isinstance(action, dict) else data
+        return params.get("key") in (74, [74])
+
+    def _helia_observe(self, context, image=None):
+        if self._stopped(context):
+            return None
+        if image is None:
+            image = self._battle_frame(context)
+        if image is None or self._stopped(context) or self._refresh_gate(context, image):
+            return None
+        return helia_hud(image)
+
+    def _helia_log(self, action, hud):
+        if self.helia_trace:
+            self.helia_trace(action, hud)
+
+    @staticmethod
+    def _helia_can_cast(hud):
+        return hud is not None and hud.ready and hud.sp >= (.20 if hud.hp <= .60 else .85)
+
+    def _helia_combo(self, context, profile, image, key):
+        """白矢以武器起手，低血量优先续航，健康时能量接近上限才插入必杀。"""
+        hud = self._helia_observe(context, image)
+        for index in range(4):
+            if hud is None or self._stopped(context):
+                return not self._stopped(context)
+            # 三次武器输入是出招前置，不能凭计数断定技能已释放。还要核对同帧能量和 I。
+            if (self.helia_weapons >= 3 and self._helia_can_cast(hud)
+                    and time.monotonic() - self.ultimate_at.get(key, -1000) >= 3):
+                # 实测 U、I 按下间隔不足 0.6 秒时常吞首按。扣除 U 的 50ms，
+                # 只补足收招时间，并用新画面核对。低血时直接抢救，不额外等待。
+                if hud.hp > .60 and self.helia_weapon_at is not None:
+                    remaining = self.helia_weapon_at + .55 - time.monotonic()
+                    if remaining > 0:
+                        if not self._wait(context, remaining):
+                            return False
+                        hud = self._helia_observe(context)
+                        if not self._helia_can_cast(hud):
+                            return not self._stopped(context)
+                self.helia_weapons = 0
+                return self._helia_ultimate(context, profile, hud, key)
+            if index == 3:
+                break
+            result = context.run_action(self._input_node(context, "weapon"))
+            if not self._action_sent("weapon", result):
+                return False
+            self.helia_weapon_at = time.monotonic()
+            self.helia_weapons = min(3, self.helia_weapons + 1)
+            self._helia_log("weapon", hud)
+            if not self._wait(context, profile["interval_ms"] / 1000):
+                return False
+            hud = self._helia_observe(context)
+        return not self._stopped(context)
+
+    def _helia_after_cast(self, context):
+        # 必杀演出可能暂时遮住 HUD。期间只观察，不在看不到血条时继续输入。
+        end = time.monotonic() + 1.5
+        while not self._stopped(context):
+            current = self._helia_observe(context)
+            if current is not None or time.monotonic() >= end:
+                return current
+            if not self._wait(context, .16):
+                break
+        return None
+
+    def _helia_ultimate(self, context, profile, before, key):
+        """按键回执只代表输入。复核能量消耗或连续两帧必杀变暗，才接长按。"""
+        current = before
+        for attempt in range(2):
+            if self._stopped(context):
+                return False
+            # 武器命中可能在两次 I 之间回能，补按后的扣费应与补按前的读数比。
+            cast_sp = current.sp
+            result = context.run_action(self._input_node(context, "ultimate"))
+            if not self._action_sent("ultimate", result):
+                return False
+            self.ultimate_at[key] = time.monotonic()
+            self._helia_log("retry" if attempt else "ultimate", current)
+            if not self._wait(context, .48):
+                return False
+            current = self._helia_after_cast(context)
+            if current is None:
+                self._helia_log("lost_hud", None)
+                return not self._stopped(context)
+            if cast_sp - current.sp >= .10:
+                break
+            dark = not current.ready
+            # 有效补按最早在 U 松开约 1.3 秒后。健康时首按已经等过收招，
+            # 两次读图之间只补足剩余时间，仍留至少 100ms 防止复用旧画面。
+            delay = .22
+            if (not attempt and not dark and before.hp > .60 and current.hp > .60
+                    and self.helia_weapon_at is not None):
+                delay = min(delay, max(.10, self.helia_weapon_at + 1.30 - time.monotonic()))
+            if not self._wait(context, delay):
+                return False
+            current = self._helia_observe(context)
+            if current is None:
+                self._helia_log("lost_hud", None)
+                return not self._stopped(context)
+            if cast_sp - current.sp >= .10 or (dark and not current.ready):
+                break
+            # HUD 被演出长时间遮挡后才恢复时，不再根据上一次输入补发。
+            if not self._helia_can_cast(current) or time.monotonic() - self.ultimate_at[key] > 1.5:
+                self._helia_log("unconfirmed", current)
+                return True
+        else:
+            self._helia_log("unconfirmed", current)
+            return True
+        self._helia_log("sp_drop" if cast_sp - current.sp >= .10 else "dimmed", current)
+        if current.hp > .60 or self._stopped(context):
+            return not self._stopped(context)
+        self._helia_log("hold_attack", current)
+        if not self._timed_hold(context, "branch", profile, self._helia_hold):
+            return False
+        self._helia_log("released", self._helia_observe(context))
+        return not self._stopped(context)
+
+    def _helia_hold(self, context, seconds):
+        """长按期间持续复核战场。切页、阵亡或回血充分时提前抬键。"""
+        end = time.monotonic() + min(seconds, 2.)
+        while time.monotonic() < end:
+            if not self._wait(context, min(.18, max(0., end - time.monotonic()))):
+                return False
+            if time.monotonic() >= end:
+                break
+            hud = self._helia_observe(context)
+            if hud is None or hud.hp >= .85:
+                break
+        return not self._stopped(context)
 
     def _mei_combo(self, context, profile, image):
         """悬光三击后可能免耗能。四次点按给普攻留出衔接窗口，两段必杀各自复核。"""
@@ -455,7 +814,7 @@ class CharacterCombat(CustomAction):
             if self._stopped(context):
                 return False
             result = context.run_action(self._input_node(context, action))
-            if not result or not result.success:
+            if not self._action_sent(action, result):
                 return False
             delay = profile["action_delay_ms"].get(action, profile["interval_ms"]) / 1000
             if not self._wait(context, delay):
@@ -500,7 +859,7 @@ class CharacterCombat(CustomAction):
                 if self._stopped(context):
                     return False
                 result = context.run_action(self._input_node(context, action))
-                if not result or not result.success:
+                if not self._action_sent(action, result):
                     return False
                 if action == "ultimate":
                     waiting = True
@@ -572,7 +931,7 @@ class CharacterCombat(CustomAction):
         self.hold_key = key
         result = context.run_action(node, pipeline_override=override)
         self.hold_at = time.monotonic()
-        return bool(result and result.success)
+        return self._action_sent("hold_attack", result)
 
     def _move_short(self, context, key, profile):
         """相对当前视角短走；不代表已锁定敌人。"""
@@ -644,6 +1003,8 @@ class CharacterCombat(CustomAction):
                     self.pending_up.append(("key", code))
                     if not controller.post_key_down(code).wait().succeeded:
                         return False
+            # 按下已成功，即使战斗结束导致提前松开，也只记录这一次长按。
+            self.recent_actions.append(action)
             done = (watch or self._wait)(context, float(profile.get(field, default_ms)) / 1000.0)
         finally:
             released = self._release_timed(context)

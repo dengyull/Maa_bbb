@@ -12,6 +12,8 @@
             "option": [
                 "往世乐土-接管方式",
                 "往世乐土-试跑范围",
+                "往世乐土-运行频率",
+                "往世乐土-运行目标",
                 "往世乐土-减负战斗",
                 "往世乐土-关内角色",
                 "往世乐土-挑战难度",
@@ -27,6 +29,45 @@
         }
     ],
     "option": {
+        "往世乐土-运行频率": {
+            "controller": ["桌面端"],
+            "label": "运行频率",
+            "type": "select",
+            "default_case": "每次运行",
+            "description": "周常随每日任务在指定游戏日启动。失败或中断后，本周后续每日会按原配置补跑，完成后跳过。仅适用于自动识别的完整流程。单独测试可选每次运行。",
+            "cases": [
+                {"name": "每次运行", "pipeline_override": {"乐土周常-日期": {"enabled": false}}},
+                {"name": "每周一次", "option": ["往世乐土-周常日期"], "pipeline_override": {"乐土周常-日期": {"enabled": true}}}
+            ]
+        },
+        "往世乐土-周常日期": {
+            "controller": ["桌面端"],
+            "label": "周常日期",
+            "type": "select",
+            "default_case": "周二",
+            "description": "按国服北京时间 04:00 换日，周一 04:00 重置。只有指定日已启动的周常才会在本周后续每日补跑。",
+            "cases": [
+                {"name": "周一", "pipeline_override": {"乐土周常-日期": {"enabled": true, "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"weekday": 1}}}}}},
+                {"name": "周二", "pipeline_override": {"乐土周常-日期": {"enabled": true, "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"weekday": 2}}}}}},
+                {"name": "周三", "pipeline_override": {"乐土周常-日期": {"enabled": true, "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"weekday": 3}}}}}},
+                {"name": "周四", "pipeline_override": {"乐土周常-日期": {"enabled": true, "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"weekday": 4}}}}}},
+                {"name": "周五", "pipeline_override": {"乐土周常-日期": {"enabled": true, "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"weekday": 5}}}}}},
+                {"name": "周六", "pipeline_override": {"乐土周常-日期": {"enabled": true, "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"weekday": 6}}}}}},
+                {"name": "周日", "pipeline_override": {"乐土周常-日期": {"enabled": true, "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"weekday": 7}}}}}}
+            ]
+        },
+        "往世乐土-运行目标": {
+            "controller": ["桌面端", "安卓端"],
+            "label": "运行目标",
+            "type": "select",
+            "default_case": "通关一次",
+            "description": "通关一次会按指定难度完成一局并领奖，即使乐土币已满也会执行。补刷使用同一角色，在劫烧 ×1.75 减负下重复通关，按本周掉落判断满额。无法确认进度、结算后掉落没有增加或减负不可用时停止。试跑和仅接管当前局均不追加新局。",
+            "cases": [
+                {"name": "通关一次", "label": "通关一次（无论币是否已满）", "pipeline_override": {"乐土关内-目标配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"goal": "clear"}}}}}},
+                {"name": "通关后刷满乐土币", "pipeline_override": {"乐土关内-目标配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"goal": "both"}}}}}},
+                {"name": "仅刷满乐土币", "label": "仅刷满乐土币（已满跳过）", "pipeline_override": {"乐土关内-目标配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"goal": "coins"}}}}}}
+            ]
+        },
         "往世乐土-接管方式": {
             "controller": [
                 "桌面端",
@@ -60,7 +101,7 @@
             "label": "挑战难度",
             "type": "select",
             "default_case": "沿用游戏设置",
-            "description": "仅在完整流程新开局时生效。指定难度时，请从舰桥、乐土大厅或深层序列页面开始，助手会在选择增益前核对积分倍率。接管已有挑战和试跑时保留原难度。自动结算通常需要至少 18000 分，低于此分数仅支持已核验的 14000 或 15400 分减负局。",
+            "description": "用于新开的周常通关局。指定难度时，请从舰桥、乐土大厅或深层序列页面开始，助手会在选择增益前核对积分倍率。接管和试跑保留原难度，补刷乐土币使用劫烧 ×1.75 减负。自动结算通常需要至少 18000 分，低于此分数仅支持已核验的 14000 或 15400 分减负局。",
             "cases": [
                 {"name": "沿用游戏设置", "pipeline_override": {"乐土战前-难度配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"difficulty": ""}}}}}},
                 {"name": "1", "label": "空无 · ×1", "pipeline_override": {"乐土战前-难度配置": {"action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"difficulty": "1"}}}}}},
@@ -77,7 +118,7 @@
             "label": "减负战斗",
             "type": "select",
             "default_case": "普通战斗",
-            "description": "仅完整流程新开局时生效。减负模式第 1 至 7 层只选刻印，没有商店，第 8 层开始战斗。至少通关一层非减负层才能获得结算奖励。<br/>未识别到减负按钮时可走普通入口。点击减负按钮后只重试减负，仍无法进入时停止。试跑和已有进度不切换模式。",
+            "description": "用于新开的周常通关局。减负模式第 1 至 7 层只选刻印，没有商店，第 8 层开始战斗。至少通关一层非减负层才能获得结算奖励。<br/>周常通关局未识别到减负按钮时可走普通入口。点击减负按钮后只重试减负，仍无法进入时停止。补刷局只用减负，试跑和已有进度不切换模式。",
             "cases": [
                 {
                     "name": "普通战斗",
@@ -102,7 +143,7 @@
             "label": "试跑范围",
             "type": "select",
             "default_case": "完整流程",
-            "description": "请先在游戏中用对应装甲进入普通战斗。试跑只接管当前关内画面，前三层后优先找首家商店，最远到第 9 层。打开商店即停，不购买、不结算、不领奖。",
+            "description": "完整流程按运行目标执行。前两次战败重试本层，保留难度和刻印。同层第三次战败或确认奔狼免疫后战败，核实本局再结算并返回舰桥。失败不计作通关，不继续领奖或补刷。<br/>试跑请先用对应装甲进入普通战斗。前三层后优先找首家商店，最远到第 9 层。试跑结束尝试返回舰桥，不重试、不购买、不结算、不领奖。手动停止时立即交还控制。",
             "cases": [
                 {
                     "name": "完整流程",
