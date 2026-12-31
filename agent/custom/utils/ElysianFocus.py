@@ -26,6 +26,18 @@ def _refocus(hwnd, pid):
     return bool(user.SetForegroundWindow(handle))
 
 
+def _screen_point(hwnd, point):
+    user = ctypes.windll.user32
+    handle = wintypes.HWND(hwnd)
+    rect = wintypes.RECT()
+    x, y = point
+    if (not (0 <= x < 1280 and 0 <= y < 720)
+            or not user.GetClientRect(handle, ctypes.byref(rect)) or rect.right <= 0 or rect.bottom <= 0):
+        return None
+    pt = wintypes.POINT(int(x * rect.right / 1280), int(y * rect.bottom / 720))
+    return pt if user.ClientToScreen(handle, ctypes.byref(pt)) else None
+
+
 def _visible(hwnd, point):
     user = ctypes.windll.user32
     handle = wintypes.HWND(hwnd)
@@ -36,12 +48,8 @@ def _visible(hwnd, point):
     if point is None:
         return True
     # 以当前调用线程的窗口坐标系换算。任务栏或其他窗口挡住落点时不按下。
-    rect = wintypes.RECT()
-    if not user.GetClientRect(handle, ctypes.byref(rect)) or not rect.right or not rect.bottom:
-        return False
-    x, y = point
-    pt = wintypes.POINT(int(x * rect.right / 1280), int(y * rect.bottom / 720))
-    if not user.ClientToScreen(handle, ctypes.byref(pt)):
+    pt = _screen_point(hwnd, point)
+    if pt is None:
         return False
     user.WindowFromPoint.restype = wintypes.HWND
     return user.WindowFromPoint(pt) == hwnd
@@ -215,6 +223,32 @@ def guard_preparation(context):
     focus = _Focus(context.tasker, hwnd, None)
     focus.check(capture=True)
     return _Context(context, focus)
+
+
+def retry_foreground_click(context, point):
+    """导航已复核原页且消息点击无效时，向原游戏窗口补一次前台点击。"""
+    if not isinstance(context, _Context) or context.focus.stage is not None:
+        return False
+    focus = context.focus
+    focus.check(point=point)
+    user = ctypes.windll.user32
+    target = _screen_point(focus.hwnd, point)
+    if (target is None or context.tasker.stopping or user.GetAsyncKeyState(1) & 0x8000
+            or not user.SetCursorPos(target.x, target.y)):
+        raise RuntimeError("无法安全定位游戏按钮，取消补点")
+    time.sleep(.09)
+    pos = wintypes.POINT()
+    current = _screen_point(focus.hwnd, point)
+    if (current is None or (current.x, current.y) != (target.x, target.y)
+            or not user.GetCursorPos(ctypes.byref(pos)) or (pos.x, pos.y) != (target.x, target.y)
+            or context.tasker.stopping or user.GetAsyncKeyState(1) & 0x8000 or not focus.ready(point)):
+        raise RuntimeError("游戏窗口或鼠标位置已变化，取消补点")
+    user.mouse_event(2, 0, 0, 0, 0)  # MOUSEEVENTF_LEFTDOWN
+    try:
+        time.sleep(.24)
+    finally:
+        user.mouse_event(4, 0, 0, 0, 0)  # MOUSEEVENTF_LEFTUP
+    return True
 
 
 def guard_stage(context, stage):

@@ -7,6 +7,9 @@
     "opening": ["support_1", "support_2"],
     "cycle": ["weapon", "dodge", "weapon", "dodge", "weapon", "weapon"],
     "interval_ms": 220,
+    "desktop_ultimate": true,
+    "desktop_ultimate_cost": 90,
+    "branch_hold_ms": 1150,
     "support_interval_s": 30,
     "elysian_support": true,
     "signet_plan": {
@@ -17,7 +20,7 @@
     "action_delay_ms": {
       "dodge": 120
     },
-    "style": "非星环流两次用武器接闪避，再连续点两次武器打完本轮，保持场上流血后从第一步重来。",
+    "style": "纯键盘保留星环，主打武器技，四格剑势全满时长按普攻打分支，视血量、能量与技能状态穿插必杀和闪避。其他布局按武器接闪避两轮，再连续点两次武器。",
     "sources": ["https://news.17173.com/content/03282025/162707190.shtml", "https://rentry.org/ElysianRealm", "https://www.taptap.cn/moment/654271026204509993?group_id=17"]
   }
 }

@@ -1,6 +1,8 @@
 """深层序列难度选择。只在下拉菜单内滑动，最终以底栏核对结果。"""
 import re
 
+from .ElysianFocus import retry_foreground_click, win32_hwnd
+
 
 DIFFICULTIES = {
     "1": "空无", "1.5": "死荫", "1.75": "劫烧", "2": "沦没",
@@ -42,6 +44,38 @@ def _read(ui):
     raise RuntimeError("未能核对深层序列底栏难度或下拉菜单，已停止")
 
 
+def _tap_and_read(ui, current, visible, option=None):
+    """桌面端可能只高亮选项，未实际切换。只能在原菜单仍然稳定时补按一次。"""
+    point = (694, visible[option]) if option else (720, 567)
+    ui.tap(*point)
+    after = _read(ui)
+    if not win32_hwnd(getattr(ui, "context", None)):
+        return after
+
+    def unchanged():
+        value, rows = after
+        if value != current or rows.keys() != visible.keys():
+            return False
+        if any(abs(rows[key] - y) > 4 for key, y in visible.items()):
+            return False
+        frame = getattr(ui, "frame", None)
+        if getattr(frame, "shape", None) != (720, 1280, 3):
+            return False
+        if visible:
+            return (frame[260:520, 600:840] > 215).mean() > .65
+        # 菜单关闭时只允许重按底栏，不在战斗按钮所在的右侧区域重试。
+        return option is None and (frame[260:520, 600:840] > 215).mean() < .35
+
+    if unchanged():
+        ui.wait(.25)
+        after = _read(ui)
+        if unchanged() and retry_foreground_click(ui.context, point):
+            ui.log("难度选择未生效，已核对原游戏、底栏和菜单位置并前台补按一次")
+            ui.wait(.65)
+            after = _read(ui)
+    return after
+
+
 def select_difficulty(ui, difficulty):
     """选择指定倍率，留空时保留原难度。返回菜单关闭后实际识别到的倍率。"""
     if difficulty != "" and difficulty not in DIFFICULTIES:
@@ -50,15 +84,14 @@ def select_difficulty(ui, difficulty):
     target = difficulty or current
     if current == target:
         if visible:
-            ui.tap(720, 567)
+            current, visible = _tap_and_read(ui, current, visible)
     else:
         ui.log(f"切换深层序列难度 {DIFFICULTIES[current]} → {DIFFICULTIES[target]}")
         if not visible:
-            ui.tap(720, 567)
-            _, visible = _read(ui)
+            current, visible = _tap_and_read(ui, current, visible)
         for attempt in range(3):
             if target in visible:
-                ui.tap(694, visible[target])
+                current, visible = _tap_and_read(ui, current, visible, target)
                 break
             if not visible or attempt == 2:
                 raise RuntimeError(f"未在难度下拉菜单找到完整的{DIFFICULTIES[target]}选项")
@@ -68,9 +101,7 @@ def select_difficulty(ui, difficulty):
                 ui.swipe(694, 499, 275)
             else:
                 raise RuntimeError(f"难度菜单漏读{DIFFICULTIES[target]}，停止选择")
-            _, visible = _read(ui)
-    if visible or current != target:
-        current, visible = _read(ui)
+            current, visible = _read(ui)
     if visible or current != target:
         raise RuntimeError(f"深层序列难度核对失败，目标 ×{target}，底栏 ×{current}，请检查下拉菜单")
     ui.log(f"已核对深层序列难度 {DIFFICULTIES[current]} ×{current}")

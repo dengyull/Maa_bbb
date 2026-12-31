@@ -5,6 +5,7 @@ import re
 import time
 import traceback
 import threading
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 import numpy as np
@@ -16,7 +17,10 @@ from ..utils.ElysianPolicy import (RunState, FAMILY_MARKERS, GATE_NAMES, KNOWN_S
     normalize, compare_key, signet_key, choose_gate, choice_rows, gate_order,
     read_floor, read_score, read_shop_coins, shop_page, shop_rows, sold_in_shop,
     signet_detail_open, key_exclusives, shop_due, visit_stall)
-from ..utils.ElysianContinuity import hud_identity, reduced_origin
+from ..utils.ElysianContinuity import hud_identity, resume_origin
+from ..utils.ElysianDifficulty import DIFFICULTIES
+from ..utils.ElysianRecovery import recover_frame
+from ..utils.ElysianFocus import guard_stage, guarded_step
 from ..utils.ElysianVision import (dormant_anchors, merchant_orb, red_portals, selected_signet,
                                    shop_row_selected, shop_sale_glyphs)
 from ..utils.ElysianSignets import load_families, log_candidates, rank_rows, ShopInventory
@@ -57,6 +61,43 @@ SCORE_TARGET = 18000
 # 劫烧 ×1.75 减负实测在第 17 层击败首领后为 14000；入口预估为 15400。
 # 只接受明确的分值，并在额外房间及成绩页再次核对同一分数。
 REDUCED_CLEAR_SCORES = (14000, 15400)
+MAX_FLOOR_DEFEATS = 3
+
+
+@dataclass
+class FloorRetry:
+    defeats: int = 0
+    started: float | None = None
+    tip_closed: bool = False
+    requested: bool = False
+    continued: bool = False
+    hud: tuple | None = None
+    last_status: dict = field(default_factory=dict)
+
+
+def retry_button(items, text, *, require_score=True):
+    """入场动画中双按钮足以接管等待，实际点击还要在同一帧确认得分标题。"""
+    if "是否放弃" in text or "当前挑战进度" in text:
+        return None
+    if require_score and not _find_text(items, "^挑战得分$", [690, 310, 295, 145]):
+        return None
+    left = _find_text(items, "^重新挑战本层$", [700, 600, 290, 110])
+    right = _find_text(items, "^直接结算$", [990, 600, 290, 110])
+    if (left and right and 700 <= left["box"][0] <= 888 and right["box"][0] >= 990
+            and left["box"][0] + left["box"][2] < right["box"][0]):
+        return left
+    return None
+
+
+def retry_continue_button(items, text):
+    """重打可能先弹出进度页。仅允许点击独立于左侧结算按钮的继续挑战。"""
+    if "当前挑战进度" not in text or any(t in text for t in ("重新挑战本层", "挑战得分", "是否放弃")):
+        return None
+    left = _find_text(items, "^直接结算$", [0, 420, 900, 300])
+    right = _find_text(items, "^继续挑战$", [630, 420, 650, 300])
+    if left and right and left["box"][0] + left["box"][2] < right["box"][0]:
+        return right
+    return None
 
 
 def pipeline():
@@ -80,6 +121,55 @@ def normalize_stage_text(text):
     return re.sub(r"抵[达達][层層][数數][-－—–一:：]?[减減][负負][层層]", "抵达层数-减负层", normalize(text))
 
 
+def _gold_floor_frame(frame):
+    """只在副本上保留楼层金字。数字区收紧色差，排除摇动的树叶。"""
+    frame = frame.copy()
+    region = frame[12:36, 92:219]
+    delta = np.abs(region.astype(np.int16) - (138, 209, 254)).max(axis=2)
+    limit = np.where(np.arange(92, 219) >= 171, 10, 15)
+    region[:] = np.where((delta < limit)[:, :, None], 230, 20)
+    return frame
+
+
+def _floor_label_in(context, frame, roi, expected):
+    node = "乐土自动-楼层复核"
+    result = context.run_recognition(node, frame, {node: {
+        "recognition": "OCR", "only_rec": True, "roi": roi,
+        "expected": ["^" + expected + "$"], "threshold": .9,
+    }})
+    if result and result.hit:
+        for row in result.filtered_results:
+            label = normalize(row.text)
+            if re.fullmatch(expected, label):
+                return label
+    return None
+
+
+def recover_floor_hud(context, frame, rows):
+    """金色背景可能令全屏 OCR 完全漏掉楼层。仅接受同一帧两个区域一致的实读值。"""
+    if (getattr(frame, "shape", None) != (720, 1280, 3) or read_floor(rows)
+            or not read_score(rows) or not any(
+                280 <= x <= 470 and 610 <= y <= 674 and re.fullmatch(r"\d{1,5}/[1-9]\d{2,4}", normalize(r["text"]))
+                for r in rows for x, y, _, _ in [r["box"]])):
+        return rows
+    text = normalize_stage_text("".join(r["text"] for r in rows))
+    if stage_pause_page(text) or any(w in text for w in (
+            "选择刻印", "结算", "挑战结束", "战斗失败", "重新挑战", "当前挑战进度", "抵达层数-减负层")):
+        return rows
+    # 数字单独裁剪时，8/17 会被读成 8717。第二次识别保留「层数」和完整分隔符。
+    # 不借此推断首领通关、额外房间、减负状态或结算资格。
+    masked = _gold_floor_frame(frame)
+    roi = [96, 14, 122, 21]
+    whole = _floor_label_in(context, masked, roi, r"抵达层数[-一:：]([89]|1[0-6])/1[78]")
+    if not whole:
+        return rows
+    label = whole[len("抵达层数-"):]
+    width = 81 if len(label) == 4 else 88
+    if not _floor_label_in(context, masked, [130, 14, width, 21], r"层数[-一:：]" + label):
+        return rows
+    return [*rows, {"text": "抵达层数-" + label, "box": roi}]
+
+
 def _find_text(items, pattern, roi=None):
     for item in items:
         x, y, w, h = item["box"]
@@ -90,7 +180,7 @@ def _find_text(items, pattern, roi=None):
     return None
 
 
-def read_keyboard_sp(items):
+def read_keyboard_energy(items):
     """只读纯键盘血条右下角的当前值/上限，不用生命、助战充能或残缺数字猜能量。"""
     values = set()
     for item in items:
@@ -101,8 +191,12 @@ def read_keyboard_sp(items):
         if match:
             current, maximum = map(int, match.groups())
             if current <= maximum and maximum >= 100:
-                values.add(current)
-    return values.pop() if len(values) == 1 else None
+                values.add((current, maximum))
+    return values.pop() if len(values) == 1 else (None, None)
+
+
+def read_keyboard_sp(items):
+    return read_keyboard_energy(items)[0]
 
 
 def story_controls(items, text):
@@ -147,32 +241,53 @@ def _write_snapshot(path, data):
     tmp.replace(path)
 
 
+def low_score_matches(score, difficulty):
+    """新局实际核对过的难度才可启用低分通关。兼容 17 层实得分与入口预估分。"""
+    if not isinstance(difficulty, str) or difficulty not in DIFFICULTIES or type(score) is not int:
+        return False
+    return 0 < score < SCORE_TARGET and score in (int(float(difficulty) * base) for base in (8000, 8800))
+
+
 def pending_settlement(path, role, variant):
     """仅接受相同角色、流派的近期完整结算记录。残缺记录不影响正常接管。"""
     try:
         record = json.loads(path.read_text(encoding="utf-8"))
         saved = record["state"]
         score = record["score"]
+        difficulty = record.get("verified_difficulty", "")
+        if (not isinstance(saved, dict) or type(score) is not int or not isinstance(difficulty, str)
+                or (difficulty and difficulty not in DIFFICULTIES)):
+            return None
+        legacy_reduced = not difficulty and score in REDUCED_CLEAR_SCORES
+        low_clear = (low_score_matches(score, difficulty)
+                     and saved.get("role_verified") is True and saved.get("build_verified") is True)
         if (0 <= time.time() - record["requested_at"] < 600
                 and isinstance(record["result_seen"], bool)
                 and (saved["role"], saved["variant"], saved["floor"]) == (role, variant, 18)
                 and saved["total"] in (17, 18) and saved["trial"] is False
-                and isinstance(score, int) and (score >= SCORE_TARGET or score in REDUCED_CLEAR_SCORES)):
+                and (score >= SCORE_TARGET or legacy_reduced or low_clear)):
             return record
     except (OSError, ValueError, KeyError, TypeError, OverflowError):
         pass
     return None
 
 
-def settlement_matches(items, text, score):
-    """普通成绩与减负成绩的标题不同，后者还必须核对到达层数。"""
-    if (not isinstance(score, int) or "点击空白处关闭界面" not in text
+def settlement_matches(items, text, score, verified_difficulty=""):
+    """分数须在成绩栏。难度可见时不能与战前核实的倍率冲突，减负还要核对到达层数。"""
+    if (type(score) is not int or "点击空白处关闭界面" not in text
             or not _find_text(items, f"^{score}$", [1000, 180, 280, 150])):
         return False
-    if score >= SCORE_TARGET and "挑战成功" in text:
-        return True
-    return ((score >= SCORE_TARGET or score in REDUCED_CLEAR_SCORES)
-            and "挑战结束减负战斗" in compare_key(text)
+    if verified_difficulty:
+        if not isinstance(verified_difficulty, str) or verified_difficulty not in DIFFICULTIES:
+            return False
+        visible = {key for key, title in DIFFICULTIES.items()
+                   if _find_text(items, f"^{title}$", [560, 205, 275, 112])}
+        if visible and visible != {verified_difficulty}:
+            return False
+    confirmed = score >= SCORE_TARGET or low_score_matches(score, verified_difficulty)
+    if "挑战结束减负战斗" not in compare_key(text):
+        return confirmed and "挑战成功" in text
+    return ((confirmed or (not verified_difficulty and score in REDUCED_CLEAR_SCORES))
             and "到达层数" in text and "挑战积分" in text
             and bool(_find_text(items, "^18$", [355, 210, 185, 100])))
 
@@ -216,16 +331,26 @@ TRIAL_STALL_TEXT = r"^(?:[Rr])?(?:进入|打开|访问)?(?:菲[莉利]丝的?)?(
 
 
 class ElysianRun(CustomAction):
+    trial_results = TRIAL_RESULTS
+
     def __init__(self, stop_event, report, preview, root):
         super().__init__()
         self.stop_event, self.report, self.preview = stop_event, report, preview
         self.root = Path(root)
         self.state = RunState()
+        self.verified_difficulty = self.start_difficulty = ""
+        self.final_clear = self.final_gate_clicked = self.final_exit = False
+        self.clear_score = None
+        self.settlement_requested = self.settlement_result_seen = False
+        self.boss_entry_score = self.extra_room_score = None
+        self._recovery = None
+        self.check_pause_tries = self.check_pause_at = 0
         self.reduced_run = False
         self.resume_identity = None
         self.story_attempts = 0
         self.motion = ElysianPanelAction(stop_event, report, preview)
-        self.combat = CharacterCombat(stop_event, dragon_trace=self.trace_dragon)
+        self.combat = self.new_combat()
+        self.retry = FloorRetry()
         self.combat_score = None
         self.score_wait_until = 0.
         self.prompt_missing = 0
@@ -234,7 +359,7 @@ class ElysianRun(CustomAction):
         self.shop_done = False
         self.shop_pending = None
         self.shop_seen = set()
-        self.shop_exit_steps = self.shop_steps = 0
+        self.shop_exit_steps = self.shop_steps = self.shop_returns = 0
         self.merchant_attempts = self.merchant_steps = self.merchant_lost = 0
         self.merchant_wait_until = 0.
         self.inventory = ShopInventory()
@@ -253,6 +378,10 @@ class ElysianRun(CustomAction):
         self.shop_read_misses = self.shop_click_misses = self.choice_misses = 0
         self.signet_preview, self.signet_waits = (), 0
         self.output = None
+
+    def new_combat(self):
+        return CharacterCombat(self.stop_event, dragon_trace=self.trace_dragon,
+                               helia_trace=self.trace_helia, peregrine_trace=self.trace_peregrine)
 
     def stopped(self): return self.stop_event.is_set() or self.context.tasker.stopping
 
@@ -277,21 +406,17 @@ class ElysianRun(CustomAction):
         self.items = [{"text": r.text, "box": list(r.box)} for r in result.all_results] if result and result.hit else []
         if self.state.trial:
             self.recheck_floor_label()
+        else:
+            self.items = recover_floor_hud(self.context, self.frame, self.items)
         self.text = normalize_stage_text("".join(r["text"] for r in self.items))
         return self.text
 
-    def floor_label_in(self, frame, roi, expected):
-        node = "乐土自动-楼层复核"
-        result = self.context.run_recognition(node, frame, {node: {
-            "recognition": "OCR", "only_rec": True, "roi": roi,
-            "expected": ["^" + expected + "$"], "threshold": .9,
-        }})
-        if result and result.hit:
-            for row in result.filtered_results:
-                label = normalize(row.text)
-                if re.fullmatch(expected, label):
-                    return label
-        return None
+    def recheck_saved_hud(self, path, rows):
+        with Image.open(path) as image:
+            if image.size != (1280, 720):
+                return rows
+            frame = np.asarray(image.convert("RGB"))[:, :, ::-1].copy()
+        return recover_floor_hud(self.context, frame, rows)
 
     def recheck_floor_label(self):
         for item in self.items:
@@ -302,7 +427,7 @@ class ElysianRun(CustomAction):
             # 亮背景下全屏框可能截掉分母的首位或末位，复核时要求楼层数字一致。
             short = re.fullmatch(r"抵达层数[-一]?(\d)/(?:1|7|8)", text)
             if short:
-                label = self.floor_label_in(self.frame, [171, 14, 40, 20], short[1] + r"/1[78]")
+                label = _floor_label_in(self.context, self.frame, [171, 14, 40, 20], short[1] + r"/1[78]")
                 if label:
                     item["text"] = "抵达层数-" + label
                 return
@@ -319,18 +444,14 @@ class ElysianRun(CustomAction):
             # 只在截图副本上提取 HUD 的金色笔画。数字区收紧色差，排除摇动的树叶。
             if getattr(self.frame, "shape", ()) != (720, 1280, 3):
                 return
-            frame = self.frame.copy()
-            region = frame[12:36, 92:219]
-            delta = np.abs(region.astype(np.int16) - (138, 209, 254)).max(axis=2)
-            limit = np.where(np.arange(92, 219) >= 171, 10, 15)
-            region[:] = np.where((delta < limit)[:, :, None], 230, 20)
-            whole = self.floor_label_in(frame, [96, 14, 122, 21], r"抵达层数[-一][1-9]/1[78]")
+            frame = _gold_floor_frame(self.frame)
+            whole = _floor_label_in(self.context, frame, [96, 14, 122, 21], r"抵达层数[-一][1-9]/1[78]")
             if not whole:
                 return
             label = whole[-4:]
             if extra and label != extra[1] + "/" + extra[2]:
                 return
-            if self.floor_label_in(frame, [171, 14, 40, 20], label):
+            if _floor_label_in(self.context, frame, [171, 14, 40, 20], label):
                 item["text"] = "抵达层数-" + label
             return
 
@@ -370,15 +491,15 @@ class ElysianRun(CustomAction):
         held = DesktopInput.hold(self.context)
         try:
             controller = self.context.tasker.controller
-            # Wine 下过短的鼠标事件可能跨不过一帧，光标提前还原。只为商店延长按下时间。
+            # Wine 下过短的鼠标事件可能跨不过一帧，商店与重试按钮需要延长按下时间。
             if hold and DesktopInput.available(self.context):
                 if not controller.post_touch_down(int(x), int(y)).wait().succeeded:
-                    raise RunHalt("商店点击按下失败")
+                    raise RunHalt("点击按下失败")
                 try:
                     self.stop_event.wait(hold)
                 finally:
                     if not controller.post_touch_up().wait().succeeded:
-                        raise RunHalt("商店点击未能松开")
+                        raise RunHalt("点击未能松开")
             elif not controller.post_click(int(x), int(y)).wait().succeeded:
                 raise RunHalt("触摸点击失败，已停止")
         finally:
@@ -443,7 +564,8 @@ class ElysianRun(CustomAction):
 
     def score_reward_pending(self, observed):
         """击杀得分会早于图标禁用。只短暂停手，不把得分变化当作通关。"""
-        if self.state.variant not in ("elysian_coraliedragon", "elysian_bianli", "elysian_huashang"):
+        if self.state.variant not in ("elysian_coraliedragon", "elysian_bianli", "elysian_huashang",
+                                      "elysian_heliareborn", "elysian_peregrinesword"):
             return False
         now = time.monotonic()
         if "当前层数已保存" in self.text:
@@ -456,6 +578,34 @@ class ElysianRun(CustomAction):
                     self.score_wait_until = now + 7
                 self.combat_score = score
         return now < self.score_wait_until
+
+    def trace_peregrine(self, action, reason, hud, capacity):
+        """保存同帧出招依据和必杀反馈，便于与控制器日志对齐。"""
+        if not self.output:
+            return
+        row = {"at": time.time(), "floor": self.state.floor, "action": action,
+               "reason": reason, "capacity": capacity}
+        if hud is not None:
+            row.update(hp=round(float(hud.hp), 4), sp=round(float(hud.sp), 4),
+                       weapon=bool(hud.weapon), ultimate=bool(hud.ultimate),
+                       dodge=bool(hud.dodge), dodge_ready=bool(hud.dodge_ready),
+                       attack=bool(hud.attack), sword_stacks=hud.sword_stacks)
+            self.retry.last_status.update(hp=row["hp"], sp=row["sp"], at=row["at"],
+                                          sword_stacks=row["sword_stacks"])
+        with (self.output / "peregrine.jsonl").open("a", encoding="utf-8") as log:
+            log.write(json.dumps(row) + "\n")
+
+    def trace_helia(self, action, hud):
+        """记录按键依据和动作后读数，实际回血需结合后续生命变化核对。"""
+        if not self.output:
+            return
+        row = {"at": time.time(), "floor": self.state.floor, "action": action,
+               "hp": round(float(hud.hp), 4) if hud else None,
+               "sp": round(float(hud.sp), 4) if hud else None, "ready": bool(hud and hud.ready)}
+        if hud:
+            self.retry.last_status.update(hp=row["hp"], sp=row["sp"], at=row["at"])
+        with (self.output / "helia.jsonl").open("a", encoding="utf-8") as log:
+            log.write(json.dumps(row) + "\n")
 
     def trace_dragon(self, action, hud):
         """记录出招依据，便于和控制器按键及技能演出逐帧对照。"""
@@ -478,6 +628,7 @@ class ElysianRun(CustomAction):
             _write_snapshot(self.output / frame_name, getattr(self, "items", []))
             self.last_frame = frame_name
         data.update(last_frame=getattr(self, "last_frame", None), pid=os.getpid(),
+                    floor_defeats=self.retry.defeats, start_difficulty=self.start_difficulty,
                     settlement_requested=getattr(self, "settlement_requested", False))
         _write_snapshot(self.output / "state.json", data)
 
@@ -508,16 +659,29 @@ class ElysianRun(CustomAction):
         self.gate_detours = 0
         self.gate_scan = False
         self.turned_to_gate = False
+        self.frame_backsteps = 0
+        self.last_missing_frame = None
         self.peek_steps = 0
         self.stalled = self.opening_reads = 0
         self.last_prompt_name = None
         self.unnamed_prompt_frame = None
         self.reset_panel()
 
-    def reset_panel(self):
+    def reset_panel(self, *, keep_attempts=False):
         self.panel_cards = {}
         self.panel_since = None
-        self.panel_attempts = 0
+        if not keep_attempts:
+            self.panel_attempts = 0
+
+    def forget_gate(self):
+        """失去目标后重新取证，不刷新本层路线、绕障和交互预算。"""
+        self.target = self.frame_target = self.last_gate = None
+        self.state.target = ""
+        self.last_prompt_name = self.unnamed_prompt_frame = None
+        self.last_missing_frame = None
+        self.lost_frames = self.frame_lost = self.prompt_missing = 0
+        self.stalled = self.opening_reads = 0
+        self.turned_to_gate = False
 
     def approach(self, label, cx, width, named):
         """按同一目标的横向误差和大小决定下一步。对准无效时改用横移。"""
@@ -525,6 +689,12 @@ class ElysianRun(CustomAction):
         # 远处未展开的门通常成组出现，人物会遮挡最中间的门框。先靠近到能读出
         # 门名的距离，避免对着左右相邻的两个门来回修正。
         tolerance = 185 if not named and width <= 55 else 100
+        # 单扇门没有左右门标交替遮挡的问题。键盘只按 W，不会把 dx 转成横移；
+        # 远处偏 120 像素时直接直走，到门口已偏出交互范围。先转正再走。
+        single = (not named and not self.state.trial and self.frame_target
+                  and len(self.frame_target) == 1 and MoveInput.available(self.context))
+        if single:
+            tolerance = 68
         if self.state.trial and label != "商店摊位":
             # 多个未展开锚点经常被人物交替挡住，先接近整组再区分。
             tolerance = 215 if not named else (135 if width < 115 else 100)
@@ -541,6 +711,7 @@ class ElysianRun(CustomAction):
         elif self.gate_sidestepped and MoveInput.available(self.context):
             tolerance = min(tolerance, 90)
             gain *= .7
+        blocked_turn = False
         if self.last_gate and self.last_gate[0] == label:
             _, old_error, old_width = self.last_gate
             if abs(error) > tolerance:
@@ -551,11 +722,25 @@ class ElysianRun(CustomAction):
             else:
                 progress = abs(old_error) > tolerance or width > old_width + max(3, old_width * .05)
             self.stalled = 0 if progress else self.stalled + 1
+            # 门前改道时，游戏有时锁住视角。连续两次都看见邻门提示，且转向
+            # 几乎没改变目标位置，先短移半步，避免反复拖动后一次横移跨过目标。
+            blocked_turn = (named and self.turned_to_gate and self.gate_detours >= 2
+                            and self.last_prompt_name and self.last_prompt_name != label
+                            and 100 < abs(error) <= 300 and abs(error - old_error) <= 12
+                            and not self.gate_sidestepped and not self.state.trial
+                            and MoveInput.available(self.context))
         else:
             self.stalled = 0
         self.last_gate = (label, error, width)
         self.shop_passing = False
         self.turned_to_gate = False
+        if blocked_turn:
+            self.phase("横移对准传送门", f"转向后仍在{self.last_prompt_name}门前，短步靠近{label}")
+            self.motion.walk(self.context, 76 if error > 0 else -76, .25, dy=0)
+            self.gate_sidestepped = True
+            self.nav_steps += 1
+            self.stop_event.wait(.25)
+            return
         if self.stalled >= 3:
             if self.nav_recoveries >= 4:
                 raise RunHalt("传送门位置连续无变化，已停止并保存现场")
@@ -568,7 +753,7 @@ class ElysianRun(CustomAction):
             self.stalled = self.lost_frames = 0
             return
         if abs(error) > tolerance:
-            self.turned_to_gate = named
+            self.turned_to_gate = True
             self.phase("对准传送门", f"{label}，偏移 {int(error)}")
             delta = max(-150, min(150, int(error * gain)))
             self.swipe(760, 301, 760 + delta, 301, 200)
@@ -588,15 +773,17 @@ class ElysianRun(CustomAction):
         self.gate_sidestepped = False
         self.phase("靠近传送门" if named else "靠近门框", f"{label}，第 {self.nav_steps+1} 步")
         duration = .25 if named and width >= 100 else .6
+        if single and (width >= 70 or self.frame_target[0]["box"][3] >= 180):
+            duration = .3
         if self.state.trial and label != "商店摊位" and width < 98:
             duration = .86 if named else 1.05
         self.motion.walk(self.context, int(error * .35), duration)
         self.nav_steps += 1
         self.stop_event.wait(.25)
 
-    def peek_past_character(self, detections):
+    def frame_obscured(self, detections):
         """门框转到人物身后时先让出视线，避免丢掉刚对好的朝向。"""
-        if self.peek_steps >= 2 or not self.frame_target or not self.last_gate:
+        if not self.frame_target or not self.last_gate:
             return False
         label, error, width = self.last_gate
         if label != "待展开" or width > 90 or abs(error) > 250:
@@ -606,11 +793,15 @@ class ElysianRun(CustomAction):
                    and abs(r["box"][0] + r["box"][2]/2 - 640 - error) < 2
                    for r in self.frame_target):
             return False
-        expected = 640 if abs(error) > 185 else 640 + error
-        if not any(r.get("cls_index") == 0 and r.get("score", 0) >= .5
+        expected = 640 if self.turned_to_gate or abs(error) > 185 else 640 + error
+        return any(r.get("cls_index") == 0 and r.get("score", 0) >= .5
                    and r["box"][0] <= expected <= r["box"][0] + r["box"][2]
-                   for r in detections):
+                   for r in detections)
+
+    def peek_past_character(self, detections):
+        if self.peek_steps >= 2 or not self.frame_obscured(detections):
             return False
+        error = self.last_gate[1]
         self.phase("横移复核门框", "人物遮住已确认的门框，保留当前视角")
         self.motion.walk(self.context, -76 if error >= 0 else 76, .45, dy=0)
         self.peek_steps += 1
@@ -618,6 +809,51 @@ class ElysianRun(CustomAction):
         self.frame_target = self.last_gate = None
         self.frame_lost = self.stalled = 0
         return True
+
+    def follow_lost_frame(self, gates):
+        """远门被角色遮住时保持朝向。没有遮挡证据时，不能按旧坐标连走三步。"""
+        if not self.frame_target:
+            return False
+        obscured = self.frame_obscured(gates)
+        if not self.state.trial and not obscured:
+            if self.frame_lost:
+                return False
+            # 已靠近大门框且上一步前进过，突然丢失很可能刚越过门，先退半步复拍。
+            near = any(g["box"][2] >= 90 or g["box"][3] >= 190 for g in self.frame_target)
+            if near and not self.turned_to_gate and self.frame_backsteps < 2:
+                self.phase("复核近门位置", "近处门框消失，短步后退重新识别")
+                self.motion.walk(self.context, 0, .25, dy=76)
+                self.frame_backsteps += 1
+                self.nav_steps += 1
+                self.forget_gate()
+                return True
+        elif self.frame_lost >= 3:
+            return False
+        self.phase("保持接近方向", "门框暂时消失，短步复核")
+        self.motion.walk(self.context, 0, .6 if obscured or self.state.trial else .3)
+        self.frame_lost += 1
+        self.nav_steps += 1
+        return True
+
+    def reset_attempt(self, from_shop_gate=False):
+        """换层或同层重打时刷新计时和导航。角色、刻印、商店记录均属于整局。"""
+        self.target = self.frame_target = None
+        self.state.target = ""
+        self.nav_steps = self.turns = self.nav_recoveries = self.nav_started = 0
+        self.lost_frames = self.frame_lost = self.prompt_missing = 0
+        self.wolf_immunity_reads = self.peace_since = 0
+        self.reset_steering()
+        self.battle_finished = from_shop_gate
+        self.combat_score = read_score(self.items)
+        self.score_wait_until = self.await_reward_until = self.shop_gate_seen_at = 0.
+        self.active_hud_frames = self.wait_stuck = 0
+        self.floor_since = self.progress_at = time.monotonic()
+        self.check_pause_tries = self.check_pause_at = 0
+        self.gate_pause_used = False
+        self.gate_recovery_phase = None
+        self.enter_attempts = self.enter_failure_reads = self.enter_recovery = 0
+        self.combat.recent_actions.clear()
+        self.combat.ultimate_at.clear()
 
     def update_floor(self):
         observed = read_floor(self.items)
@@ -639,10 +875,15 @@ class ElysianRun(CustomAction):
                         return
                     self.floor_candidate_reads += 1
                     if self.floor_candidate_reads < 2:return
+                if floor == 17 and total in (17, 18) and self.boss_entry_score is None:
+                    # 保留首次有效分数。战后暂停出招时 combat_score 会被更新，不能用作战前基线。
+                    self.boss_entry_score = read_score(self.items) or None
                 if self.final_clear and self.final_gate_clicked and floor > 17:
                     # 劫烧减负低于普通门槛，进入额外房间后还要复核同一局的得分。
-                    if self.clear_score >= SCORE_TARGET or (
-                            floor == 18 and total in (17, 18) and read_score(self.items) == self.clear_score):
+                    score = read_score(self.items)
+                    if (floor == 18 and total in (17, 18)
+                            and self.state.role_verified and self.state.build_verified
+                            and (score == self.clear_score or (score is None and self.clear_score >= SCORE_TARGET))):
                         self.final_exit = True
                 if floor != self.state.floor:
                     if (self.state.trial and not self.state.floor and not self.state.role_verified
@@ -656,39 +897,20 @@ class ElysianRun(CustomAction):
                     if not self.state.floor and not self.reduced_run and not self.state.trial:
                         self.resume_identity = hud_identity(self.items)
                     self.state.floor, self.state.total = floor, total
-                    self.target = None; self.state.target = ""
-                    self.nav_steps = self.turns = 0
-                    self.reset_steering()
-                    self.nav_recoveries=self.lost_frames=0;self.nav_started=0
-                    self.frame_target=None;self.frame_lost=0
+                    self.reset_attempt(from_shop_gate)
                     self.shop_done=False
                     self.shop_pending = None
                     self.inventory = ShopInventory()
                     self.shop_retries.clear()
                     self.shop_unchanged = 0
-                    self.shop_exit_steps = 0
+                    self.shop_exit_steps = self.shop_returns = 0
                     self.shop_seen = set()
                     self.shop_read_misses = self.shop_click_misses = 0
-                    self.retry_floor_attempts = self.prompt_missing = 0
-                    self.wolf_immunity_reads = 0
-                    self.peace_since = 0
+                    if not self.retry.requested:
+                        self.retry = FloorRetry()
                     self.shop_steps=0;self.shop_passing=False
                     self.merchant_attempts = self.merchant_steps = self.merchant_lost = 0
                     self.merchant_wait_until = 0.
-                    self.battle_finished = from_shop_gate
-                    self.combat_score = read_score(self.items)
-                    self.score_wait_until = 0.
-                    self.await_reward_until = 0.
-                    self.shop_gate_seen_at = 0.
-                    self.active_hud_frames=0
-                    self.floor_since = time.monotonic()
-                    self.progress_at = time.monotonic()
-                    self.gate_pause_used = False
-                    self.gate_recovery_phase = None
-                    self.enter_attempts = self.enter_failure_reads = 0
-                    self.enter_recovery = 0
-                    # 换层后允许重新检查必杀，是否实际出招仍取决于流派与技能状态。
-                    self.combat.ultimate_at.clear()
                     self.phase("进入楼层")
                 if self.enter_pending is not None and floor != self.enter_pending:
                     self.enter_pending = None
@@ -698,8 +920,23 @@ class ElysianRun(CustomAction):
     def initial_signet_stage(self):
         return self.state.floor == 1 or (not self.state.floor and getattr(self, "reduced_hud", False))
 
+    def open_check_pause(self):
+        """核对角色前只在关内 HUD 重试打开暂停，不因攻击键偶尔消失而重复点。"""
+        now = time.monotonic()
+        if now < self.check_pause_at:
+            return
+        if self.check_pause_tries >= 4:
+            raise RunHalt("核对角色与刻印时 4 次未打开暂停，已停止并保留现场")
+        self.check_pause_tries += 1
+        self.check_pause_at = now + 2 ** self.check_pause_tries
+        self.phase("检查本局", f"打开暂停菜单核对角色与{self.required_signet()}")
+        self.click(43, 36)
+
     def sync_pause(self):
+        self.check_pause_tries = self.check_pause_at = 0
         if self.final_exit:
+            if not self.exit_verified():
+                raise RunHalt("尚未核对本局角色、刻印、额外房间与积分，保留暂停现场")
             self.phase("结算深层序列", "已按要求进入任选英桀门，现在退出结算")
             if not self.click_text('放弃并结算',[200,570,500,150],.8):
                 self.click_text('^战况报告$',[0,170,210,110])
@@ -762,20 +999,24 @@ class ElysianRun(CustomAction):
                 self.swipe(1100, 604, 1100, 290, 300); self.build_scrolls += 1; return
             if self.state.has(required):
                 self.state.build_verified = True
-                origin = reduced_origin(self.output, self.state, self.resume_identity, required,
-                                        shop_visits=self.state.shop_visits)
+                origin = resume_origin(self.output, self.state, self.resume_identity, required,
+                                       shop_visits=self.state.shop_visits, recheck_hud=self.recheck_saved_hud)
                 if origin:
-                    self.reduced_run = True
+                    source, self.reduced_run, self.verified_difficulty, previous_score = origin
+                    if previous_score:
+                        self.boss_entry_score = previous_score
                     if self.state.floor in self.state.shop_visits:
                         self.shop_done = True
-                    self.phase("确认续接减负局", f"核对楼层、得分、银币和刻印，减负层记录 {origin}")
-                    if self.state.floor == 18 and self.resume_identity[1] in REDUCED_CLEAR_SCORES:
-                        # reduced_origin 已核对首领战、英桀门及进门后的 HUD。
+                    self.phase("确认续接减负局" if self.reduced_run else "确认续接普通局",
+                               f"核对楼层、得分、银币和刻印，原局记录 {source}")
+                    if self.state.floor == 18 and self.low_clear(self.resume_identity[1]):
+                        # resume_origin 已核对首领战、英桀门及进门后的 HUD。
                         # 返回战斗界面后仍须由 update_floor 再核对一次积分。
                         self.clear_score = self.resume_identity[1]
                         self.final_clear = self.final_gate_clicked = True
                         self.floor_since = time.monotonic()  # 复核时限不含滚动检查刻印的耗时。
-                if self.state.floor == 18 and not self.final_clear and not self.state.trial:
+                if (self.state.floor == 18 and not self.final_clear and not self.state.trial
+                        and self.extra_room_score is None):
                     raise RunHalt("无法核对英桀门和额外房间积分，保留暂停现场")
                 self.resume_identity = None
                 self.phase("本局检查通过", f"{self.state.role} / {required}")
@@ -884,6 +1125,8 @@ class ElysianRun(CustomAction):
             if not (keyboard and self.select_with_hint(y)) and not self.click(x, y, delay=.45 if pure else .3):
                 return
             self.read()
+            if recover_frame(self, RunHalt):
+                return
         # 面板已切换、弹出术语或候选已刷新时，不能点击下一页同一位置。
         if (not self.signet_page() or signet_detail_open(self.items)
                 or not any(compare_key(chosen["text"]) == compare_key(row["text"])
@@ -975,6 +1218,7 @@ class ElysianRun(CustomAction):
         if self.state.has(self.required_signet()): self.state.build_verified = True
         self.pending_signet = None
         self.choice_misses = 0
+        self.reset_panel()
         self.phase("已获得刻印", normalize(text)[:48])
         # 减负层的两次奖励、选门面板之间会短暂露出关卡。重新截图后再决定是否寻路。
         if "抵达层数-减负层" in self.text and "请选择下一层" not in self.text:
@@ -1202,7 +1446,11 @@ class ElysianRun(CustomAction):
         # 门名由左侧面板确认、但「前往」小卡片 OCR 读不到时（不同场景对比度不同），
         # 连续几帧都读不到就按门前标准位置补点，避免站在门口干等。
         missing = bool(at_name) and at_name not in self.state.disabled_families and not prompt
-        self.prompt_missing = (self.prompt_missing + 1 if at_name == self.last_prompt_name else 1) if missing else 0
+        if not missing or at_name != self.last_prompt_name:
+            self.prompt_missing = 0
+        if missing and self.last_missing_frame is not self.items:
+            self.prompt_missing += 1
+        self.last_missing_frame = self.items if missing else None
         self.last_prompt_name = at_name
         blind = not self.state.trial and self.prompt_missing >= GATE_BLIND_READS
         if self.state.target in self.state.disabled_families:
@@ -1214,7 +1462,7 @@ class ElysianRun(CustomAction):
                 return
             raise RunHalt("本层找门超过 180 秒，现场已保存")
         shopping = not self.state.trial and self.state.shop_enabled and not self.shop_done and not self.final_clear
-        if self.state.shop_after and shopping and shop_due(self.state) and at_name != "商店" and prompt:
+        if self.state.shop_after and shopping and shop_due(self.state) and at_name != "商店" and (prompt or missing):
             detected_gates = self.detect_gates()
             if any(g.get("cls_index") == 10 and g.get("score", 0) >= .55 for g in detected_gates):
                 prompt, at_name, blind = None, None, False
@@ -1235,6 +1483,13 @@ class ElysianRun(CustomAction):
             self.state.target = ""
             self.motion.walk(self.context, 0, .45, dy=76)
             self.nav_steps += 1
+            return
+        # 左侧锚点说明比右侧「前往」更早出现。站定复拍，避免擦过门导致重新找一圈。
+        # 保留原来的三帧同名要求，禁止试跑、禁用门或改道时补按。
+        if (at_name and missing and not self.state.trial and not blind
+                and ("启动传送锚点" in self.text or "下一层" in self.text)):
+            self.phase("复核门前提示", f"已读到{at_name}，停步等前往按钮")
+            self.stop_event.wait(.2)
             return
         if at_name and (prompt or blind) and not self.final_clear:
             if detected_gates is None:
@@ -1423,11 +1678,7 @@ class ElysianRun(CustomAction):
                     self.stop_event.wait(.25)
                     self.nav_steps+=1
                     return
-                if self.frame_target and self.frame_lost < 3:
-                    # 转向后角色可能遮住远处门；沿刚确认的方向短走，避免立即转走。
-                    self.phase("保持接近方向", "门暂时被角色遮挡，短步重看")
-                    self.motion.walk(self.context,0,.6)
-                    self.frame_lost+=1;self.nav_steps+=1
+                if not (visible or blocked_visible or prompt or at_name) and self.follow_lost_frame(gates):
                     return
                 if not (visible or blocked_visible or prompt or at_name) and self.peek_past_character(gates):
                     return
@@ -1439,8 +1690,7 @@ class ElysianRun(CustomAction):
                     self.motion.walk(self.context, 0, .7, dy=76)
                     self.motion.walk(self.context, -76 if self.nav_recoveries % 2 == 0 else 76, .8, dy=0)
                     self.nav_recoveries += 1
-                    self.target = None; self.state.target=""; self.lost_frames=0
-                    self.frame_target=None;self.frame_lost=0
+                    self.forget_gate()
                     self.turns += 1
                     return
                 # 切换阶段时 phase 已留图，连续转动只每四次补一张。
@@ -1519,23 +1769,23 @@ class ElysianRun(CustomAction):
             self.enter_recovery += 1
             self.enter_pending = None
             self.enter_failure_reads = 0
-            self.target = None
-            self.state.target = ""
-            self.prompt_missing = 0
-            self.nav_started = 0
-            self.nav_steps = self.turns = 0
+            self.forget_gate()
             self.phase("门前重试", f"点击前往未生效，后退并转视角重新靠近（第 {self.enter_recovery}/{GATE_ENTER_RECOVERIES} 次）")
             self.motion.walk(self.context, 0, .30, dy=96)
             self.swipe(760, 301, 640, 301, 260)
             return True
         if elapsed < GATE_LOAD_WAIT_S:
             return True
+        # 加载末尾刚出现新层时，给 update_floor 留一次独立截图复核的机会。
+        if (elapsed < GATE_LOAD_WAIT_S + 5 and observed and observed == getattr(self, "floor_candidate", None)
+                and observed[0] == self.enter_pending + 1):
+            return True
         if self.state.trial:
             self.finish_trial(False, "进门后未核对到新楼层或原门，停止重复交互")
         if same_floor:
             self.enter_pending = None
             self.enter_failure_reads = 0
-            self.target = None
+            self.forget_gate()
             self.phase("重新确认门前位置", "等待切层超时，重新识别门和交互提示")
             return True
         raise RunHalt("进门后 30 秒仍无法确认楼层，已停止并保存现场")
@@ -1572,6 +1822,7 @@ class ElysianRun(CustomAction):
                            ("抵达层数" in self.text and read_floor(self.items))):
             self.gate_recovery_phase = None
             self.enter_attempts = self.enter_failure_reads = 0
+            self.forget_gate()
             self.nav_started = self.progress_at = time.monotonic()
             self.phase("暂停恢复完成", "重新识别门，最多再尝试前往 3 次")
             # 返回关卡这一帧只确认恢复，下次截图才允许点击。
@@ -1579,6 +1830,93 @@ class ElysianRun(CustomAction):
         if elapsed >= GATE_PAUSE_WAIT_S:
             raise RunHalt("门前恢复点击继续战斗后未返回关卡，现场已保存")
         return True
+
+    def remember_battle_status(self):
+        """按当前 HUD 的有效读数更新战败回顾。缺失的条形不推断为零。"""
+        hp = self.find(r"^\d{1,5}/\d{1,5}$", [296, 620, 165, 42])
+        sp, capacity = read_keyboard_energy(self.items)
+        if hp:
+            current, maximum = map(int, normalize(hp["text"]).split("/"))
+            if 0 <= current <= maximum and maximum > 0:
+                self.retry.last_status.update(hp=round(current / maximum, 4), at=time.time())
+        if capacity:
+            self.retry.last_status.update(sp=round(sp / capacity, 4), at=time.time())
+        return sp, capacity
+
+    def record_defeat(self):
+        self.retry.defeats += 1
+        self.phase("本层战斗失败", f"同层第 {self.retry.defeats} 次")
+        row = dict(at=time.time(), floor=self.state.floor, role=self.state.role,
+                   variant=self.state.variant, attempt=self.retry.defeats,
+                   last_status=self.retry.last_status, recent_actions=list(self.combat.recent_actions),
+                   frame=getattr(self, "last_frame", None))
+        with (self.output / "defeats.jsonl").open("a", encoding="utf-8") as log:
+            log.write(json.dumps(row, ensure_ascii=False) + "\n")
+        if self.wolf_immunity_reads >= 3:
+            raise RunHalt("奔狼的领主战斗失败，多帧出现免疫。下次开局请检查首领预览与冰冻输出是否相配")
+        if self.retry.defeats >= MAX_FLOOR_DEFEATS:
+            raise RunHalt(f"同层连续战败 {self.retry.defeats} 次，未计作通关")
+
+    def retry_defeat(self, banner=False):
+        """一次战败从提示页到重新入场只计一次。旧成绩、黑屏和过场期间禁止出招。"""
+        retry = self.retry
+        if (self.state.trial or self.settlement_requested or self.final_clear
+                or self.state.floor >= 18 or "是否放弃" in self.text):
+            raise RunHalt("当前画面不允许重试本层，保留现场")
+        now = time.monotonic()
+        if retry.started is None:
+            retry.started = now
+            self.record_defeat()
+        resume = retry_continue_button(self.items, self.text)
+        if retry.requested:
+            if now - retry.started > 60:
+                raise RunHalt("重试后未确认原层战斗画面，已保留本局进度")
+            if resume and not retry.continued:
+                # 只续接一次，沿用原重打时限；仍需两帧核对原层才允许出招。
+                retry.hud = self.floor_candidate = None
+                self.phase("续接失败楼层", "重试后出现挑战进度，继续原局")
+                x, y, w, h = resume["box"]
+                retry.continued = self.click(x+w/2, y+h/2, 1.5, hold=.14)
+                return
+            observed = read_floor(self.items)
+            if (not observed or observed[1] not in (17, 18) or observed[0] > 17
+                    or (self.state.floor and observed[0] != self.state.floor)
+                    or any(s in self.text for s in ("重新挑战本层", "直接结算", "当前挑战进度",
+                                                     "挑战得分", "战况报告", "继续挑战"))
+                    or not self.arena()):
+                retry.hud = None
+                self.floor_candidate = None
+                return
+            # 从失败成绩页接管时尚无楼层，沿用正常的两帧核对和角色验证。
+            if not self.state.floor:
+                self.update_floor()
+            if retry.hud != observed or not self.state.floor:
+                retry.hud = observed
+                return
+            self.phase("重试入场", f"已核对原层，开始第 {retry.defeats + 1} 次战斗")
+            self.combat = self.new_combat()
+            self.retry = FloorRetry(defeats=retry.defeats)
+            self.enter_pending = self.floor_candidate = self.pending_signet = None
+            self.combat_capture_at = 0
+            self.reset_attempt()
+            return
+        if now - retry.started > 15:
+            raise RunHalt("战败后未核对到安全的重试入口，已保留本局进度")
+        button = resume or retry_button(self.items, self.text)
+        if button:
+            self.phase("重试失败楼层", f"第 {retry.defeats} 次重试，保留已有刻印")
+            x, y, w, h = button["box"]
+            if self.click(x+w/2, y+h/2, 1.5, hold=.14):
+                self.floor_candidate = None
+                retry.requested = True
+                retry.continued = bool(resume)
+                retry.started = time.monotonic()
+            return
+        # 两个按钮可能比「挑战得分」先出现。只在纯提示页点空白，绝不盲按 K/I。
+        self.phase("等待重试入口", "核对挑战得分和独立的重新挑战本层按钮")
+        if (banner and not retry.tip_closed and not any(
+                word in self.text for word in ("结算", "重新挑战", "挑战得分", "当前挑战进度", "继续挑战"))):
+            retry.tip_closed = self.click(640, 650, 1)
 
     def frontend(self):
         text = self.text
@@ -1608,13 +1946,10 @@ class ElysianRun(CustomAction):
             # 退出请求之后不能再点继续挑战、重试本层或开启新局。
             return False
         if "重新挑战本层" in text and "直接结算" in text:
-            if self.retry_floor_attempts >= 2:
-                raise RunHalt("同一首领层连续失败 2 次，已停止并保留现场")
-            self.retry_floor_attempts += 1
-            self.phase("重试失败楼层", f"第 {self.retry_floor_attempts} 次")
-            if self.click_text("^重新挑战本层$", [700, 600, 300, 110], 1.5, hold=.14):
-                return True
-            raise RunHalt("未单独识别重新挑战本层按钮，已保留现场")
+            if not self.find("^重新挑战本层$") or not self.find("^直接结算$"):
+                raise RunHalt("未单独识别重新挑战本层按钮，已保留现场")
+            self.retry_defeat()
+            return True
         # 有继续入口时保留本局进度，从当前楼层接续。
         if "直接结算" in text and "继续挑战" in text:
             # 失败停在首领层时，继续挑战才能保留本局刻印并重试；
@@ -1633,6 +1968,8 @@ class ElysianRun(CustomAction):
                 "keyboard_ultimate")})
             self.motion.state = self.state
             self.fresh_run = True
+            self.verified_difficulty = self.start_difficulty = ""
+            self.boss_entry_score = self.extra_room_score = None
             self.reduced_run = self.reduced_hud = False
             self.final_clear=self.final_exit=self.final_gate_clicked=self.settlement_requested=False
             self.settlement_result_seen=False
@@ -1660,16 +1997,20 @@ class ElysianRun(CustomAction):
         return bool("升级刻印" in self.text and self.find("购买刻印", [0, 50, 330, 170]))
 
     def leave_shop(self, reason):
+        if self.shop_returns >= 4:
+            raise RunHalt("商店返回 4 次后仍在店内，已保留现场")
+        self.shop_returns += 1
         if self.state.floor and self.state.floor not in self.state.shop_visits:
             self.state.shop_visits.append(self.state.floor)
         self.shop_done = True
-        self.shop_exit_steps = 2
-        self.shop_steps = 0
-        self.target = self.frame_target = self.last_gate = None
-        self.state.target = ""
-        self.turns = self.nav_steps = self.nav_started = 0
+        self.merchant_wait_until = 0.
+        self.forget_gate()
+        if self.shop_returns == 1:
+            self.shop_exit_steps = 2
+            self.shop_steps = 0
+            self.turns = self.nav_steps = self.nav_started = 0
         self.phase("离开商店", reason)
-        if not self.click_text("返回$", [0, 0, 235, 95], .8):
+        if not self.click_text("返回$", [0, 0, 235, 95], .8, hold=.22 if self.shop_returns > 1 else 0):
             if not self.context.tasker.controller.post_click_key(
                     27 if DesktopInput.available(self.context) else 4).wait().succeeded:
                 raise RunHalt("未能退出商店")
@@ -1791,6 +2132,8 @@ class ElysianRun(CustomAction):
                 if not self.click(point[0], y + point[1], .65, hold=.14):
                     return
             self.read()
+            if recover_frame(self, RunHalt):
+                return
             # 滚动、动画或余额变化后不能沿用旧行号。只允许按本局银币的购买刻印按钮。
             same_item = any(compare_key(r["title"]) == compare_key(title)
                             and r["price"] == price and abs(r["y"]-y) <= 20
@@ -1812,6 +2155,20 @@ class ElysianRun(CustomAction):
             return
         self.leave_shop(f"已检查 {len(inv.goods)} 件商品，剩余 {coins} 银币")
 
+    def low_clear(self, score):
+        if not self.state.role_verified or not self.state.build_verified or self.state.total not in (17, 18):
+            return False
+        if self.verified_difficulty:
+            return low_score_matches(score, self.verified_difficulty)
+        return self.reduced_run and score in REDUCED_CLEAR_SCORES
+
+    def exit_verified(self):
+        return (getattr(self, "final_clear", False) and getattr(self, "final_exit", False) and not self.state.trial
+                and self.state.floor == 18 and self.state.total in (17, 18)
+                and self.state.role_verified and self.state.build_verified
+                and type(self.clear_score) is int
+                and (self.clear_score >= SCORE_TARGET or self.low_clear(self.clear_score)))
+
     def navigate_after_battle(self):
         """禁用态会令 arena() 返回 False，两个战后分支都需核对首领得分并离开商店。"""
         if not self.combat.release(self.context):
@@ -1821,8 +2178,9 @@ class ElysianRun(CustomAction):
             return
         if self.state.floor == 17 and not self.final_clear:
             score = read_score(self.items)
-            reduced_clear = self.reduced_run and self.state.total in (17, 18) and score in REDUCED_CLEAR_SCORES
-            if score is not None and (score >= SCORE_TARGET or reduced_clear):
+            low_clear = (self.low_clear(score) and self.boss_entry_score is not None
+                         and 0 < self.boss_entry_score < score and read_floor(self.items) in ((17, 17), (17, 18)))
+            if score is not None and (score >= SCORE_TARGET or low_clear):
                 self.clear_score = score
                 self.final_clear = True
                 self.phase("深层序列首领已击败", "任选一个英桀门进入后退出结算")
@@ -1833,29 +2191,48 @@ class ElysianRun(CustomAction):
         self.navigate()
 
     def result_matches(self, score):
-        return settlement_matches(self.items, self.text, score)
+        return settlement_matches(self.items, self.text, score, self.verified_difficulty)
 
     def resume_settlement(self):
         """检查点只能续接已在显示的结算画面，不能用旧局状态放弃新的挑战。"""
         pending = self.pending_settlement
-        self.pending_settlement = None
         saved = pending.get("state", {})
-        if (saved.get("role"), saved.get("variant"), saved.get("floor")) != (
-                self.state.role, self.state.variant, 18):
-            return
-        result = self.result_matches(pending.get("score"))
+        if ((saved.get("role"), saved.get("variant"), saved.get("floor")) != (
+                self.state.role, self.state.variant, 18)
+                or ("requested_at" in pending and not 0 <= time.time() - pending["requested_at"] < 600)
+                or read_floor(self.items) or stage_pause_page(self.text)
+                or any(t in self.text for t in ("抵达层数", "当前挑战进度", "是否放弃", "直接结算",
+                                               "重新挑战本层", "选择刻印", "购买刻印", "传送锚点"))):
+            self.pending_settlement = None
+            return False
+        difficulty = pending.get("verified_difficulty", "")
+        result = settlement_matches(self.items, self.text, pending.get("score"), difficulty)
         lobby = ("命定的歧路" in self.text and "深层序列" in self.text
                  and not any(marker in self.text for marker in (
                      "点击空白处关闭界面", "是否放弃", "当前挑战进度", "挑战积分", "抵达层数")))
         if not (result or (lobby and pending.get("result_seen"))):
-            return
+            # 首帧可能是黑屏、成绩动画或透出的大厅。等待完整成绩，不让旧记录覆盖新关卡。
+            if (lobby or not self.text or any(t in self.text for t in
+                    ("点击空白处关闭界面", "挑战积分", "挑战成功", "挑战结束"))):
+                if time.monotonic() - self.progress_at > 35:
+                    raise RunHalt("未能恢复与检查点匹配的成绩，已保留现场")
+                self.phase("恢复结算", "等待本局成绩或已验证的大厅")
+                self.stop_event.wait(.4)
+                return True
+            return False
+        self.pending_settlement = None
+        self.verified_difficulty = difficulty
+        self.state.role_verified = saved.get("role_verified") is True
+        self.state.build_verified = saved.get("build_verified") is True
         self.state.floor, self.state.total = 18, saved.get("total", 17)
         self.settlement_requested = self.final_clear = True
         self.clear_score = pending.get("score", SCORE_TARGET)
         self.settlement_result_seen = bool(pending.get("result_seen"))
+        return False
 
     def save_settlement(self):
         data = {"requested_at": time.time(), "state": self.state.to_dict(),
+                "verified_difficulty": self.verified_difficulty,
                 "score": self.clear_score, "result_seen": self.settlement_result_seen}
         _write_snapshot(self.checkpoint, data)
 
@@ -1964,15 +2341,40 @@ class ElysianRun(CustomAction):
 
     def step(self):
         self.read()
-        if self.stopped(): return
+        if self.stopped() or recover_frame(self, RunHalt):
+            return
         if self.state.trial:
             self.update_floor()
             if self.trial_guard(): return
-        if getattr(self, "pending_settlement", None):
-            self.resume_settlement()
-        if "是否放弃并结算" in self.text and not (
-                self.final_exit and self.final_clear and self.state.floor == 18):
+        if "是否放弃并结算" in self.text and not self.exit_verified():
             raise RunHalt("检测到放弃确认框，已停止并保留本局进度")
+        # 币满弹窗会透出大厅和成绩页。先关前景再核对，不在这一帧交给周常或补刷。
+        if (not self.state.trial and "锈蚀之徽" in self.text and "上限" in self.text
+                and not any(word in self.text for word in ("是否放弃", "直接结算", "继续挑战"))):
+            self.phase("关闭奖励提示")
+            if not self.click_text("^(确定|确认)$", [300, 280, 700, 300]):
+                self.stop_event.wait(.4)
+            return
+        if getattr(self, "pending_settlement", None) and self.resume_settlement():
+            return
+        # 真实的失败提示与首领开场的「超时会导致战斗失败」分开处理。
+        banner = "超时" not in self.text and self.find("^(战斗失败|挑战失败)$")
+        if not self.state.trial and not self.settlement_requested:
+            if self.retry.started is not None:
+                self.retry_defeat(banner=bool(banner and not self.retry.requested and not self.arena()))
+                return
+            if "重新挑战本层" in self.text and "直接结算" in self.text:
+                self.frontend()
+                return
+            if self.find("^重新挑战本层$", [700, 600, 290, 110]):
+                self.retry_defeat()
+                return
+            if ("重新挑战本层" in self.text or ("直接结算" in self.text
+                    and "当前挑战进度" not in self.text and "继续挑战" not in self.text)):
+                raise RunHalt("未单独识别重试和结算按钮，已保留本局进度")
+            if banner and not self.arena():
+                self.retry_defeat(banner=True)
+                return
         if not self.settlement_requested and ("当前挑战进度" in self.text or
                 ("直接结算" in self.text and "继续挑战" in self.text)):
             self.frontend()
@@ -1997,7 +2399,8 @@ class ElysianRun(CustomAction):
                 self.reduced_hud = False
         panel = "请选择下一层" in self.text and "传送锚点" in self.text
         if not panel and (read_floor(self.items) or self.signet_page() or "抵达层数" in self.text):
-            self.reset_panel()
+            # 一帧漏识别不能证明传送完成。只丢弃卡片，待确认换层或获得刻印才重置次数。
+            self.reset_panel(keep_attempts=True)
         if not self.state.trial:
             self.update_floor()
         if self.recover_gate_pause(): return
@@ -2070,16 +2473,27 @@ class ElysianRun(CustomAction):
         observed = read_floor(self.items)
         in_extra_room = self.state.floor == 18 and observed in ((18, 17), (18, 18))
         if (self.state.floor == 18 and self.final_clear and not self.final_exit
-                and not self.settlement_requested and self.clear_score in REDUCED_CLEAR_SCORES and "战况报告" not in self.text):
+                and not self.settlement_requested and "战况报告" not in self.text):
             if time.monotonic() - self.floor_since > 15:
-                raise RunHalt("未核对到减负英桀房间及通关积分，已保留现场")
-            self.phase("复核减负通关积分", f"等待英桀房间显示 {self.clear_score} 分")
+                raise RunHalt("未核对到英桀房间及通关积分，已保留现场")
+            self.phase("复核通关积分", f"等待英桀房间显示 {self.clear_score} 分")
             return
-        if in_extra_room and not self.final_clear:
+        if in_extra_room and not self.final_clear and not self.state.trial and not stage_pause_page(self.text):
+            # 直接在第 18 层启动时，高分只作为候选。先去暂停页核对装甲与必需刻印，
+            # 回到关内后再核对同分。低分必须走有首领、英桀门及进门证据的恢复链。
             score = read_score(self.items)
             if score is not None and score >= SCORE_TARGET:
-                self.clear_score = score
-                self.final_clear = self.final_exit = True
+                if self.extra_room_score is not None and self.extra_room_score != score:
+                    raise RunHalt("额外房间积分不一致，保留本局进度")
+                if self.state.role_verified and self.state.build_verified:
+                    if self.extra_room_score is None:
+                        self.extra_room_score = score
+                        self.phase("复核通关积分", f"等待第二帧确认 {score} 分")
+                        return
+                    self.clear_score = score
+                    self.final_clear = self.final_exit = True
+                else:
+                    self.extra_room_score = score
         # 只有同一楼层的门前提示持续存在才判定点击无效。
         # 黑屏、加载和新楼层待复核期间继续等待，禁止追加移动或战斗。
         if panel or self.signet_page() or ("购买刻印" in self.text and "升级刻印" in self.text):
@@ -2089,28 +2503,18 @@ class ElysianRun(CustomAction):
             # 有楼层标记的选印、锚点同样要等第二帧，首个动作不能抢在楼层核对之前。
             self.phase("复核当前楼层")
             return
-        # 失败成绩页没有楼层 HUD，先处理「重新挑战本层」，不要被通用
-        # 失败模板当成新局残留页而点击返回。
-        if self.state.floor == 0 and "重新挑战本层" in self.text and "直接结算" in self.text:
-            if self.frontend():
-                self.progress_at = time.monotonic()
-            return
-        # 首领开场提示「超时会导致战斗失败」不是失败结算。
         in_arena = self.arena()
-        failed=self.find("^(战斗失败|挑战失败)$") or (not in_arena and self.hit("往世乐土-战斗-战斗失败"))
+        # 旧失败模板实际匹配右侧「直接结算」，只能用于进入等待，不能授权点击。
+        failed = (banner and (self.settlement_requested or not in_arena)) or (
+            not in_arena and self.hit("往世乐土-战斗-战斗失败"))
         if self.state.trial and failed:
             raise RunHalt("试跑战斗失败，保留现场，不重试或结算")
-        if failed and self.state.floor==0 and not self.final_exit:
-            self.phase('关闭战斗失败提示', '等待核对重新挑战本层按钮')
-            self.click(640,650,1)
-            return
         if failed and self.settlement_requested:
             self.phase('退出英桀挑战', '已按指定流程退出，继续到本局成绩')
             self.click(640,650,1);return
         if failed:
-            if self.wolf_immunity_reads >= 3:
-                raise RunHalt("奔狼的领主战斗失败，多帧出现免疫。已保留本局进度，下次开局请检查首领预览与冰冻输出是否相配")
-            raise RunHalt("本层战斗失败，已停止并保留现场；未计作通关")
+            self.retry_defeat()
+            return
         if self.signet_page():
             if (self.reduced_run and observed and observed[0] != self.state.floor
                     and observed == getattr(self, "floor_candidate", None)):
@@ -2124,7 +2528,9 @@ class ElysianRun(CustomAction):
             self.gate_panel()
             return
         # 确认框后面仍可能读到暂停菜单，先处理前景。仅已通关的额外房间允许退出。
-        if self.final_exit and self.final_clear and self.state.floor == 18 and '是否放弃并结算' in self.text:
+        if self.exit_verified() and '是否放弃并结算' in self.text:
+            if (observed and not in_extra_room) or read_score(self.items) not in (None, self.clear_score):
+                raise RunHalt("确认框显示的楼层或积分不符，已保留本局进度")
             if not self.find('^放弃$', [300,430,340,130]):
                 raise RunHalt("未辨认出结算按钮，已保留确认框")
             self.phase("确认结算")
@@ -2139,14 +2545,15 @@ class ElysianRun(CustomAction):
             # 退出后大厅背景先于成绩弹层出现。加载中不按 Esc，也不点击尚未核对的成绩。
             if time.monotonic() - self.progress_at > 35:
                 raise RunHalt(f"未核对到 {self.clear_score} 分成绩页，已保留现场")
-            if "锈蚀之徽" in self.text and "上限" in self.text and self.frontend():
-                return
             self.phase("等待成绩页", "等待减负或普通战斗的成绩动画完成")
             self.stop_event.wait(.4)
             return
         if self.settlement_requested and self.final_clear and '命定的歧路' in self.text and '深层序列' in self.text:
             self.phase('结算完成','深层序列 17 层完成，任选英桀门后退出，已返回乐土大厅')
-            self.state.result='通关';self.checkpoint.unlink(missing_ok=True)
+            if getattr(self, "on_settled", None):
+                self.on_settled()
+            self.checkpoint.unlink(missing_ok=True)
+            self.state.result = "通关"
             raise RunHalt('已完成深层序列并按指定方式退出结算')
         if self.frontend():
             self.progress_at = time.monotonic(); return
@@ -2154,8 +2561,14 @@ class ElysianRun(CustomAction):
             self.phase("进入英桀房间后退出")
             self.click(43,36)
             return
+        if in_extra_room and not self.final_clear and self.state.role_verified and self.state.build_verified:
+            raise RunHalt("未确认第 17 层通关积分，保留额外房间现场")
         if self.in_shop():
             self.shop();return
+        if not self.state.trial and not self.shop_done and time.monotonic() < self.merchant_wait_until:
+            self.phase("等待商店页面", "摊位已交互，等商店加载后再操作")
+            self.stop_event.wait(.25)
+            return
         if self.state.trial and (not self.state.floor or self.trial_departure == self.state.floor):
             if time.monotonic() - self.progress_at > 40:
                 raise RunHalt("试跑未确认新楼层，停止战斗和传送")
@@ -2194,8 +2607,8 @@ class ElysianRun(CustomAction):
             if self.final_exit:
                 self.phase('进入英桀房间后退出');self.click(43,36);return
             if not self.state.role_verified or not self.state.build_verified:
-                self.phase("检查本局", f"打开暂停菜单核对角色与{self.required_signet()}")
-                self.click(43,36); return
+                self.open_check_pause()
+                return
             if self.state.floor == 18 and not self.final_clear and not self.state.trial:
                 raise RunHalt("未确认第 17 层通关积分，保留额外房间现场")
             post_battle = self.hit("乐土自动-刷新门")
@@ -2224,16 +2637,22 @@ class ElysianRun(CustomAction):
                 self.state.variant == "elysian_coraliedragon" and self.keyboard_layout()) else "按角色出招表"
             if self.state.variant == "elysian_huashang" and self.state.keyboard_ultimate:
                 mode = "持续使用武器技，按能量和技能状态穿插必杀"
+            if self.state.variant == "elysian_peregrinesword" and self.state.keyboard_ultimate:
+                mode = "按生命、能量和技能状态释放必杀，闪避接武器"
+            if self.state.variant == "elysian_heliareborn" and self.state.keyboard_ultimate:
+                mode = "按生命、能量和必杀状态出招，低血量时必杀后长按普攻"
             if self.state.variant == "elysian_mei" and self.state.keyboard_ultimate:
                 mode = "四次普攻起手，按必杀亮起状态出招，未亮继续普攻"
             self.phase("战斗", f"{self.state.role}·{self.required_signet()}：{mode}")
+            sp, capacity = self.remember_battle_status()
             guard_from = time.monotonic()
             if guard_from - getattr(self, 'combat_capture_at', 0) >= 8:
                 self.save(True)
                 self.combat_capture_at = time.monotonic()
             self.combat_args.custom_action_param.update(
                 floor=self.state.floor,
-                sp=read_keyboard_sp(self.items) if self.state.variant == "elysian_huashang" else None,
+                sp=sp if self.state.variant == "elysian_huashang" else None,
+                sp_capacity=capacity if self.state.variant == "elysian_peregrinesword" else None,
                 acquired=[name for name in self.profile()["signet_plan"]["exclusive"] if self.state.has(name)]
             )
             if not self.combat.run(self.context, self.combat_args) and not self.stopped():
@@ -2249,8 +2668,7 @@ class ElysianRun(CustomAction):
                                       and (self.battle_finished or self.hit("乐土自动-刷新门"))):
             self.progress_at = time.monotonic()
             if not self.state.role_verified or not self.state.build_verified:
-                self.phase("检查本局", f"选完刻印先核对角色与{self.required_signet()}")
-                self.click(43, 36)
+                self.open_check_pause()
                 return
             if "抵达层数-减负层" in self.text and 1 <= self.state.floor < 7:
                 # 选锚点和下一张刻印之间会短暂露出场地，第 7 层才需走向实体门。
@@ -2291,8 +2709,18 @@ class ElysianRun(CustomAction):
         settings = {key: params[key] for key in allowed if key in params}
         settings.setdefault("shop_after", [7, 15])
         self.state = RunState(**settings)
+        difficulty = params.get("verified_difficulty")
+        self.start_difficulty = difficulty if isinstance(difficulty, str) and difficulty in DIFFICULTIES else ""
+        self.verified_difficulty = self.start_difficulty
+        self.boss_entry_score = self.extra_room_score = None
+        self._recovery = None
+        self.check_pause_tries = self.check_pause_at = 0
         if self.state.variant in ("elysian_bianli", "elysian_huashang", "elysian_mei"):
             self.state.keyboard_ultimate = self.combat.weapon_ultimate_keyboard(context)
+        elif self.state.variant == "elysian_heliareborn":
+            self.state.keyboard_ultimate = self.combat.helia_keyboard(context)
+        elif self.state.variant == "elysian_peregrinesword":
+            self.state.keyboard_ultimate = self.combat.peregrine_keyboard(context)
         self.trial_shop_floor = self.trial_departure = None
         self.trial_panel_retry = 0
         if self.state.trial:
@@ -2315,6 +2743,8 @@ class ElysianRun(CustomAction):
         self.frame_target=None;self.frame_lost=0
         self.shop_done=False
         self.shop_seen=set();self.shop_pending=None;self.shop_exit_steps=0
+        self.shop_returns = self.merchant_attempts = self.merchant_steps = self.merchant_lost = 0
+        self.merchant_wait_until = 0.
         self.inventory = ShopInventory()
         self.families_path = self.root / "development-notes" / f"signet-families-{self.state.variant}.json"
         load_families(self.state, self.families_path)
@@ -2328,7 +2758,7 @@ class ElysianRun(CustomAction):
         self.settlement_result_seen=False
         self.settlement_animation_waits=0
         self.pending_settlement = None
-        self.retry_floor_attempts=0
+        self.retry = FloorRetry()
         self.checkpoint=self.root/('development-notes/pending-settlement-assistant.json' if getattr(self, 'stage_only', False) else 'development-notes/pending-settlement.json')
         self.last_frame = None
         if not self.state.trial:
@@ -2349,13 +2779,15 @@ class ElysianRun(CustomAction):
         self.combat_args = SimpleNamespace(task_detail=argv.task_detail, custom_action_param={
             "character": self.state.role, "variant": self.state.variant, "confirmed_signet": self.required_signet()})
         try:
+            self.context = guard_stage(context, self)
             while not self.stopped():
-                self.step()
+                guarded_step(self, RunHalt)
                 self.stop_event.wait(.15)
-            self.state.result="已停止"; self.state.reason="用户停止"
+            self.state.result = "已停止"
+            self.state.reason = "收到停止请求" if self.stop_event.is_set() else "任务框架已请求停止"
         except RunHalt as exc:
             self.state.reason=str(exc)
-            if self.state.result != "通关" and self.state.result not in TRIAL_RESULTS:
+            if self.state.result != "通关" and self.state.result not in self.trial_results:
                 self.state.result="需要处理"
             self.report(self.state.reason)
         except Exception as exc:
@@ -2371,7 +2803,7 @@ class ElysianRun(CustomAction):
                 self.report(f"清理摇杆输入失败：{exc}")
             self.save(True)
             self.report(f"{self.state.result}：{self.state.reason}。记录：{self.output.name}")
-        return self.state.result == "通关" or self.state.result in TRIAL_RESULTS
+        return self.state.result == "通关" or self.state.result in self.trial_results
 
 
 class AssistantElysianRun(ElysianRun):
@@ -2385,7 +2817,7 @@ class AssistantElysianRun(ElysianRun):
         try:
             return super().run(context, argv)
         finally:
-            if self.state.result != "通关" and not self.state.trial:
+            if self.state.result != "通关" and self.state.result not in self.trial_results and not self.state.trial:
                 ElysianPause().run(context, argv)
 
 
@@ -2399,6 +2831,14 @@ class ElysianPause(CustomAction):
             active=context.run_recognition("战斗逻辑-战斗中",frame)
             hud=context.run_recognition("角色战斗-生命HUD",frame)
             if active and active.hit and hud and hud.hit:
+                # 桌面端失焦也可能触发外层停止。PrintWindow 仍会返回游戏 HUD，
+                # 但 Seize 的收尾点击此时可能落在别的前台窗口。
+                if DesktopInput.available(context):
+                    from .DesktopExit import focused, game_window
+                    hwnd = game_window()
+                    if not hwnd or not focused(hwnd):
+                        print("停止时游戏不在前台，已释放输入，跳过暂停点击", flush=True)
+                        return False
                 return controller.post_click(43,36).wait().succeeded
             return True
         except Exception: return False

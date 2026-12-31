@@ -22,28 +22,41 @@
         ]
     },
     "往世乐土-总任务层": {
-        "recognition": "TemplateMatch",
-        "template": [
-            "主页UI/休伯利安主界面.png"
-        ],
+        "recognition": {"type": "Or", "param": {"any_of": [
+            "成功进入游戏主菜单", "乐土入口-出击页",
+            {"recognition": {"type": "And", "param": {"all_of": [
+                {"recognition": "TemplateMatch", "template": ["主页UI/休伯利安主界面.png"]},
+                "舰桥-主菜单图标明亮"
+            ]}}}
+        ]}},
         "next": [
+            "[JumpBack]乐土入口-网络重试",
+            "[JumpBack]乐土币-跨日签到返回",
+            "[JumpBack]乐土入口-关闭活动广告",
+            "[JumpBack]舰桥-等待广告关闭按钮",
+            "乐土入口-活动遮挡",
             "往世乐土-已进入往世乐土",
             "[JumpBack]往世乐土-点击进入往世乐土",
-            "[JumpBack]点击主菜单处的出击",
+            "[JumpBack]乐土入口-复核舰桥",
             "[JumpBack]往世乐土-点击出击的挑战"
         ]
     },
+    "乐土入口-出击页": {
+        "recognition": {"type": "And", "param": {"all_of": [
+            {"recognition": "OCR", "roi": [463, 71, 169, 68], "expected": ["^出[击擊]$"]},
+            {"recognition": "OCR", "roi": [640, 71, 176, 68], "expected": ["^挑[战戰]$"]}
+        ], "box_index": 1}}
+    },
+    "乐土入口-复核舰桥": {
+        // 先等一帧。晚出现的广告或网络提示优先于出击，处理完就回到原来的调用方。
+        "recognition": {"type": "Or", "param": {"any_of": ["点击主菜单处的出击"]}},
+        "post_delay": 350, "max_hit": 6, "timeout": 5000,
+        "next": ["乐土入口-网络重试", "乐土入口-关闭活动广告", "舰桥-等待广告关闭按钮", "乐土入口-活动遮挡",
+                 "乐土入口-出击页", "点击主菜单处的出击"],
+        "on_error": ["乐土关内-失败停止"]
+    },
     "往世乐土-点击出击的挑战": {
-        "roi": [
-            617,
-            28,
-            221,
-            164
-        ],
-        "recognition": "OCR",
-        "expected": [
-            "挑战"
-        ],
+        "recognition": {"type": "Or", "param": {"any_of": ["乐土入口-出击页"]}},
         "action": "Click"
     },
     "往世乐土-点击进入往世乐土": {
@@ -68,6 +81,8 @@
         ],
         "next": [
             "往世乐土-有未完成的进度-直接结算",
+            "[JumpBack]乐土入口-网络重试",
+            "[JumpBack]往世乐土-打完领奖-乐土币刷满了",
             "[JumpBack]乐土刷级-通用-关卡效果变化",
             "[JumpBack]点击空白位置关闭",
             "往世乐土-已进入深层序列",
@@ -319,7 +334,7 @@
     },
     "往世乐土-未确认减负战斗": {
         "focus": {"Node.Recognition.Succeeded": "未确认减负战斗说明，已停止，不切换到普通战斗"},
-        "action": "StopTask"
+        "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"failure": true}}}
     },
     "往世乐土-点击普通战斗": {
         "recognition": {

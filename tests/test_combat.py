@@ -89,6 +89,27 @@ class CombatTests(unittest.TestCase):
             self.ctx.frames = [status]
             self.engine.run(self.ctx, args())
             self.assertEqual(self.ctx.actions, [])
+            self.assertFalse(self.engine.recent_actions)
+
+    def test_peregrinesword_requires_yixing_then_weaves_weapon_and_dodge(self):
+        params = args("一客逍游", "elysian_peregrinesword", "乘风")
+        self.assertFalse(self.engine.run(self.ctx, params))
+        self.assertFalse(self.ctx.actions)
+        params.custom_action_param["confirmed_signet"] = "逸兴"
+        self.assertTrue(self.engine.run(self.ctx, params))
+        self.assertTrue(self.engine.run(self.ctx, params))
+        rotation = ["weapon", "dodge", "weapon", "dodge", "weapon", "weapon"]
+        self.assertEqual([node.removeprefix("角色战斗-按键-") for node, _ in self.ctx.actions],
+                         ["support_1", "support_2"] + rotation * 2)
+        self.assertEqual(self.engine.recent_actions.maxlen, 10)
+        self.assertEqual(list(self.engine.recent_actions), (rotation * 2)[-10:])
+
+    def test_peregrinesword_stops_mid_cycle_when_reward_page_appears(self):
+        params = args("一客逍游", "elysian_peregrinesword", "逸兴")
+        self.ctx.frames = ["active", "active", "disabled"]
+        self.assertTrue(self.engine.run(self.ctx, params))
+        self.assertEqual([node.removeprefix("角色战斗-按键-") for node, _ in self.ctx.actions],
+                         ["support_1", "support_2", "weapon", "dodge", "weapon"])
 
     def test_bianli_uses_weapon_and_spaces_desktop_ultimates(self):
         params = args("时序之律者", "elysian_bianli", "遍历")
@@ -110,6 +131,13 @@ class CombatTests(unittest.TestCase):
         glare[596:601, 1200:1216] = 240
         self.assertFalse(role.keyboard_ultimate_ready(glare))
         self.assertFalse(role.keyboard_ultimate_ready(ready[:680]))
+        # 时序补按必须同时读到 I 键帽和能量，不能只用发亮的图标。
+        for image in (ready, dark):
+            image[595:600, 1207:1209] = 170
+            image[643:658, 365:449:2] = 240
+            image[695:708, 804:846:2] = 165
+            image[686:693, 366:606] = (53, 152, 238)
+        ready[686:693, 606:846] = (53, 152, 238)
         for at, frame, extra in ((0, ready, ["support_1", "support_2", "ultimate"]),
                                  (2, ready, []), (16, dark, []), (18, ready, ["ultimate"])):
             def current_frame(_):
@@ -127,6 +155,7 @@ class CombatTests(unittest.TestCase):
         self.assertTrue(self.engine.run(self.ctx, params))
         moves = [node.removeprefix("角色战斗-按键-") for node, _ in self.ctx.actions]
         self.assertEqual(moves, ["support_1", "support_2", "ultimate", "ultimate"] + ["weapon"] * 4)
+        self.assertEqual(list(self.engine.recent_actions)[-len(moves):], moves)
         keys["角色战斗-按键-ultimate"] = 81
         self.assertFalse(self.engine.weapon_ultimate_keyboard(self.ctx))
 
@@ -177,6 +206,45 @@ class CombatTests(unittest.TestCase):
         touches = [params["target"][:2] for _, params in self.ctx.actions]
         self.assertEqual(touches, [role.MUMU_TOUCH_ACTIONS[action] for action in
                                    ["support_1", "support_2"] + ["weapon"] * 4])
+        self.assertEqual(list(self.engine.recent_actions), ["support_1", "support_2"] + ["weapon"] * 4)
+
+    def test_recent_actions_include_dynamic_retry_and_branch_but_not_observations(self):
+        low = NS(hp=.3, sp=1., ready=True)
+        spent = NS(hp=.3, sp=.8, ready=False)
+        self.engine._helia_observe = Mock(side_effect=[low] * 6 + [spent, None, None])
+        self.ctx.get_node_data = Mock(return_value={"action": "LongPressKey", "key": 74})
+        self.ctx.post_key_down = Mock(return_value=NS(wait=lambda: NS(succeeded=True)))
+        self.ctx.post_key_up = Mock(return_value=NS(wait=lambda: NS(succeeded=True)))
+        self.assertTrue(self.engine._helia_combo(self.ctx, {"interval_ms": 220}, "active", (1, 8)))
+        self.ctx.post_key_up.assert_called_once_with(74)
+        self.assertEqual(list(self.engine.recent_actions),
+                         ["weapon", "weapon", "weapon", "ultimate", "ultimate", "branch"])
+
+    def test_recent_actions_exclude_failed_retry_and_failed_touch_down(self):
+        low = NS(hp=.3, sp=1., ready=True)
+        self.engine._helia_observe = Mock(return_value=low)
+        self.ctx.run_action = Mock(side_effect=[NS(success=True), NS(success=False)])
+        self.assertFalse(self.engine._helia_ultimate(self.ctx, {}, low, (1, 8)))
+        self.assertEqual(list(self.engine.recent_actions), ["ultimate"])
+        self.ctx.desktop = False
+        self.ctx.post_touch_down = Mock(side_effect=[NS(wait=lambda: NS(succeeded=False)),
+                                                    NS(wait=lambda: NS(succeeded=True))])
+        self.ctx.post_touch_up = Mock(return_value=NS(wait=lambda: NS(succeeded=True)))
+        self.assertFalse(self.engine._timed_hold(self.ctx, "hold_weapon", {}))
+        self.assertEqual(list(self.engine.recent_actions), ["ultimate"])
+        self.assertFalse(self.engine._timed_hold(self.ctx, "hold_weapon", {}, lambda *_: False))
+        self.assertEqual(list(self.engine.recent_actions), ["ultimate", "hold_weapon"])
+
+    def test_recent_actions_only_include_successful_movement_and_input(self):
+        profile = {"requires_signet": "初念", "cycle": ["weapon"], "opening": [],
+                   "support_interval_s": 30, "interval_ms": 100, "movement": True}
+        self.engine._move_short = Mock(side_effect=[False, True])
+        self.ctx.fail = "角色战斗-按键-weapon"
+        with patch.dict(role.CHARACTER_PROFILES, {"测试": {"variants": {"默认": profile}}}):
+            self.assertFalse(self.engine.run(self.ctx, args("测试", "默认")))
+            self.assertFalse(self.engine.recent_actions)
+            self.assertFalse(self.engine.run(self.ctx, args("测试", "默认")))
+            self.assertEqual(list(self.engine.recent_actions), ["movement"])
 
     def test_charged_support_skips_only_disabled_keyboard_icon(self):
         # 回放第 8 层的禁止圆圈与第 7 层的高亮图案，充能读数均为 600/600。
@@ -215,6 +283,7 @@ class CombatTests(unittest.TestCase):
         self.ctx.frames = ["disabled"]
         self.assertTrue(self.engine.run(self.ctx, args()))
         self.assertTrue(self.engine.release(self.ctx))
+        self.assertEqual(list(self.engine.recent_actions), ["hold_attack", "support_1", "support_2"])
         self.assertEqual(self.ctx.actions, [
             ("按下攻击_action", None),
             ("角色战斗-按键-support_1", None),
@@ -225,6 +294,7 @@ class CombatTests(unittest.TestCase):
     def test_failed_press_and_failed_release_can_recover(self):
         self.ctx.fail = "按下攻击_action"
         self.assertFalse(self.engine.run(self.ctx, args()))
+        self.assertFalse(self.engine.recent_actions)
         self.assertEqual(self.ctx.actions[-1], ("松开攻击_action", {"key": 74}))
         self.ctx.fail = "松开攻击_action"
         self.assertTrue(self.engine.run(self.ctx, args()))

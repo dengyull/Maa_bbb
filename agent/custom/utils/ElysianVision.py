@@ -3,10 +3,19 @@ import numpy as np
 
 
 def shop_row_selected(frame, y):
-    """商品标题上方的整条白框。窄带排除上一件商品的下边框和悬停底色。"""
-    if frame is None or frame.shape[:2] != (720, 1280) or not 113 <= y < 630:
+    """复核商品选中白框，排除相邻行边框和悬停底色。"""
+    if frame is None or frame.shape[:2] != (720, 1280) or not 100 <= y < 630:
         return False
-    band = frame[y-46:y-30, 380:1130, :3]
+    if y < 113:
+        # 列表上沿会裁掉首行的上边框。第 9、16 层实测 y=100、108，
+        # 左右各有两像素白边且两侧为暗色，底边在 y+92。不能只凭底边认定选中。
+        for x in (229, 1241):
+            edge = frame[y-10:y+70, x-2:x+4, :3].min(axis=2) > 155
+            if (edge[:, 2:4].all(axis=1) & ~edge[:, 0] & ~edge[:, -1]).sum() < 75:
+                return False
+        band = frame[y+88:y+97, 380:1130, :3]
+    else:
+        band = frame[y-46:y-30, 380:1130, :3]
     return bool(np.any((band.min(axis=2) > 155).sum(axis=1) > 600))
 
 
@@ -131,7 +140,7 @@ def red_portals(frame):
     masks = [(r > 65) & (b > 40) & (r - g > 45) & (b - g > 25),
              (b > 65) & (b > g * 2) & (b > r * 2)]
     found = []
-    for mask in masks:
+    for index, mask in enumerate(masks):
         mask[:100] = mask[400:] = False
         mask[:, :100] = mask[:, 1080:] = False
         for x, y, w, h, area in _components(mask, 3):
@@ -139,7 +148,13 @@ def red_portals(frame):
                 continue
             # 门中央有白色刻印图标，紫色地图裂纹没有。
             glyph = frame[y + int(h*.2):y + int(h*.85), x:x+w, :3]
-            if np.count_nonzero(np.min(glyph, axis=2) > 220) < 25:
+            bright = np.min(glyph, axis=2) > 220
+            pixels = np.count_nonzero(bright)
+            if pixels < 25:
+                continue
+            # 逝火的终墓的岩柱缝隙也有高亮像素，但大多带粉色渐变。
+            # 红紫门须有以中性白为主的刻印图案。深蓝门保留侧视时的小图标。
+            if index == 0 and np.count_nonzero(np.ptp(glyph[bright], axis=1) <= 10) < .7 * pixels:
                 continue
             if not any(abs(x + w/2 - a["box"][0] - a["box"][2]/2) < 20 for a in found):
                 found.append({"box": [x, y, w, h], "area": area})

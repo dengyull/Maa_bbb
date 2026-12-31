@@ -1,5 +1,18 @@
 {
+    "往世乐土-领奖未完成": {
+        "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"failure": true}}},
+        "focus": {"Node.Action.Starting": "未能核对周常领奖及返回页面，保留本局结算进度"}
+    },
+    "往世乐土-领奖返回主菜单": {
+        "recognition": {"type": "Or", "param": {"any_of": ["点击返回主菜单"]}},
+        "action": "Click", "max_hit": 5, "post_delay": 1500
+    },
+    "往世乐土-领奖关闭弹窗": {
+        "recognition": {"type": "Or", "param": {"any_of": ["点击叉叉"]}},
+        "action": "Click", "max_hit": 3, "post_delay": 800
+    },
     "往世乐土-成绩结算": {
+        "max_hit": 3,
         "recognition": {
             "type": "TemplateMatch",
             "param": {
@@ -32,6 +45,8 @@
         ]
     },
     "往世乐土-打完领奖-按住alt": {
+        "timeout": 30000,
+        "on_error": ["往世乐土-领奖未完成"],
         "recognition": {
             "type": "TemplateMatch",
             "param": {
@@ -49,44 +64,24 @@
         "post_delay": 500,
         "next": [
             "[JumpBack]往世乐土-打完领奖-乐土币刷满了",
+            "[JumpBack]乐土入口-网络重试",
             "往世乐土-成绩结算",
             "往世乐土-打完领奖-已进入领奖入口",
             "[JumpBack]往世乐土-打完领奖-按住alt后点击进入-按住"
         ]
     },
     "往世乐土-打完领奖-乐土币刷满了": {
-        "recognition": {
-            "type": "OCR",
-            "param": {
-                "roi": [
-                    412,
-                    229,
-                    448,
-                    170
-                ],
-                "expected": [
-                    "锈蚀之徽掉落已达上限",
-                    "锈蚀之徽.*"
-                ]
-            }
-        },
-        "focus": {
-            "Node.Recognition.Node.Recognition.Succeeded": "这周的乐土币(锈蚀之徽)掉落已达上限" //识别成功
-        },
-        "action": {
-            "type": "Click",
-            // "type": "StopTask",
-            "param": {
-                "target": [
-                    575,
-                    407,
-                    142,
-                    32
-                ]
-            }
-        }
+        "recognition": {"type": "And", "param": {
+            "all_of": [
+                {"recognition": "OCR", "roi": [325, 213, 645, 185], "expected": ["[锈鏽][蚀蝕]之徽.*已[达達].*上限"]},
+                {"recognition": "OCR", "roi": [305, 385, 675, 170], "expected": ["^[确確][认認定]$"]}
+            ], "box_index": 1
+        }},
+        "action": "Click", "max_hit": 4, "post_delay": 750,
+        "focus": {"Node.Recognition.Succeeded": "关闭锈蚀之徽上限提示，继续核对原任务"}
     },
     "往世乐土-打完领奖-按住alt后点击进入-按住": {
+        "max_hit": 4,
         "recognition": {
             "type": "TemplateMatch",
             "param": {
@@ -149,6 +144,8 @@
         }
     },
     "往世乐土-打完领奖-已进入领奖入口": {
+        "timeout": 25000,
+        "on_error": ["往世乐土-领奖未完成"],
         "recognition": {
             "type": "TemplateMatch",
             "param": {
@@ -170,12 +167,12 @@
             }
         },
         "next": [
+            "[JumpBack]乐土入口-网络重试",
+            "[JumpBack]往世乐土-打完领奖-乐土币刷满了",
             "往世乐土-打完领奖-没有可领取奖励",
             "往世乐土-打完领奖-奖励确认弹窗",
             "往世乐土-打完领奖-奖励预览弹窗-没得领了",
-            // "[JumpBack]往世乐土-打完领奖-点击已领取奖励的右边",
-            "[JumpBack]往世乐土-打完领奖-点击尝试领取奖励",
-            "[JumpBack]空任务"
+            "[JumpBack]往世乐土-打完领奖-点击尝试领取奖励"
         ]
     },
     "往世乐土-打完领奖-点击已领取奖励的右边": {
@@ -206,6 +203,7 @@
         }
     },
     "往世乐土-打完领奖-点击尝试领取奖励": {
+        "max_hit": 5,
         "recognition": {
             "type": "TemplateMatch",
             "param": {
@@ -252,11 +250,19 @@
         "focus": {
             "Node.Recognition.Succeeded": "乐土奖励领取完毕"
         },
+        "timeout": 30000,
+        "on_error": ["往世乐土-领奖未完成"],
         "next": [
+            "[JumpBack]乐土入口-网络重试",
+            "[JumpBack]往世乐土-打完领奖-乐土币刷满了",
+            "[JumpBack]乐土入口-关闭活动广告",
+            "[JumpBack]舰桥-等待广告关闭按钮",
+            "乐土入口-活动遮挡",
+            "舰桥-跨日签到页",
             "成功进入游戏主菜单",
             "[JumpBack]往世乐土-打完领奖-领完奖点返回",
-            "[JumpBack]点击叉叉",
-            "[JumpBack]点击返回主菜单"
+            "[JumpBack]往世乐土-领奖关闭弹窗",
+            "[JumpBack]往世乐土-领奖返回主菜单"
         ]
     },
     "往世乐土-打完领奖-奖励预览弹窗-没得领了": {
@@ -288,11 +294,19 @@
         "focus": {
             "Node.Recognition.Succeeded": "乐土奖励领取完毕"
         },
+        "timeout": 30000,
+        "on_error": ["往世乐土-领奖未完成"],
         "next": [
+            "[JumpBack]乐土入口-网络重试",
+            "[JumpBack]往世乐土-打完领奖-乐土币刷满了",
+            "[JumpBack]乐土入口-关闭活动广告",
+            "[JumpBack]舰桥-等待广告关闭按钮",
+            "乐土入口-活动遮挡",
+            "舰桥-跨日签到页",
             "成功进入游戏主菜单",
             "[JumpBack]往世乐土-打完领奖-领完奖点返回",
-            "[JumpBack]点击叉叉",
-            "[JumpBack]点击返回主菜单"
+            "[JumpBack]往世乐土-领奖关闭弹窗",
+            "[JumpBack]往世乐土-领奖返回主菜单"
         ]
     },
     "往世乐土-打完领奖-没有可领取奖励": {
@@ -324,13 +338,22 @@
         "focus": {
             "Node.Recognition.Succeeded": "乐土奖励领取完毕"
         },
+        "timeout": 30000,
+        "on_error": ["往世乐土-领奖未完成"],
         "next": [
+            "[JumpBack]乐土入口-网络重试",
+            "[JumpBack]往世乐土-打完领奖-乐土币刷满了",
+            "[JumpBack]乐土入口-关闭活动广告",
+            "[JumpBack]舰桥-等待广告关闭按钮",
+            "乐土入口-活动遮挡",
+            "舰桥-跨日签到页",
             "成功进入游戏主菜单",
             "[JumpBack]往世乐土-打完领奖-领完奖点返回",
-            "[JumpBack]点击返回主菜单"
+            "[JumpBack]往世乐土-领奖返回主菜单"
         ]
     },
     "往世乐土-打完领奖-领完奖点返回": {
+        "max_hit": 5,
         "recognition": {
             "type": "TemplateMatch",
             "param": {

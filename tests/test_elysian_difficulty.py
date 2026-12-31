@@ -1,6 +1,6 @@
 """深层序列难度菜单回放，按实际 OCR 框区分底栏、列表和被裁掉的末行。"""
 import unittest
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 
 import numpy as np
 
@@ -27,6 +27,56 @@ def playback(*frames):
 
 
 class DifficultyTests(unittest.TestCase):
+    def desktop(self, *frames):
+        ui = playback(*frames)
+        ui.context.tasker.controller.info = {"type": "win32", "hwnd": 123}
+        ui.frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        ui.frame[250:530, 595:845] = 245
+        sequence = iter(frames)
+
+        def read(*args, **kwargs):
+            rows = next(sequence)
+            if len(rows) == 2:
+                ui.frame[:] = 40
+            return rows
+
+        ui.read.side_effect = read
+        return ui
+
+    @patch("agent.custom.utils.ElysianDifficulty.retry_foreground_click", return_value=True)
+    def test_highlight_without_selection_requires_second_check_and_closed_footer(self, click):
+        page = menu(0, "2.75")
+        ui = self.desktop(page, page, page, footer())
+        self.assertEqual(select_difficulty(ui, "1.75"), "1.75")
+        ui.tap.assert_called_once_with(694, 403)
+        click.assert_called_once_with(ui.context, (694, 403))
+        click.reset_mock()
+        ui = self.desktop(page, page, page, page)
+        with self.assertRaisesRegex(RuntimeError, "核对失败"):
+            select_difficulty(ui, "1.75")
+        click.assert_called_once()
+
+    @patch("agent.custom.utils.ElysianDifficulty.retry_foreground_click")
+    def test_no_retry_after_late_selection_menu_movement_or_overlay(self, click):
+        page = menu(0, "2.75")
+        self.assertEqual(select_difficulty(self.desktop(page, page, footer()), "1.75"), "1.75")
+        for after in (menu(1, "2.75"), menu(0, "1.5"), footer("2.75")):
+            with self.assertRaisesRegex(RuntimeError, "核对失败"):
+                select_difficulty(self.desktop(page, page, after), "1.75")
+        ui = self.desktop(page, page)
+        ui.frame[:] = 40
+        with self.assertRaisesRegex(RuntimeError, "核对失败"):
+            select_difficulty(ui, "1.75")
+        click.assert_not_called()
+
+    @patch("agent.custom.utils.ElysianDifficulty.retry_foreground_click", return_value=True)
+    def test_menu_open_retry_stays_on_footer(self, click):
+        start = footer("2.75")
+        ui = self.desktop(start, start, start, menu(0, "2.75"), footer())
+        ui.frame[:] = 40
+        self.assertEqual(select_difficulty(ui, "1.75"), "1.75")
+        click.assert_called_once_with(ui.context, (720, 567))
+
     def test_traditional_footer_still_requires_matching_multiplier(self):
         for value, name in zip(DIFFICULTIES, ("空無", "死蔭", "劫燒", "淪沒", "戒約", "侵蝕", "終盡")):
             rows = footer(value)

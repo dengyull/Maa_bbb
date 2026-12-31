@@ -9,6 +9,7 @@ import numpy as np
 
 from agent.custom.action.ElysianRun import ElysianRun
 from agent.custom.utils.ElysianPolicy import RunState
+from agent.custom.utils.ElysianVision import red_portals
 
 
 def gate(label, cx=640, score=.85):
@@ -76,6 +77,19 @@ class GatePriorityTests(unittest.TestCase):
         self.assertTrue(r.swipe.called or r.motion.walk.called)
         self.observe(r, "黄金", gate(19), gate(3, 320))
         self.assert_entered(r, "黄金")
+
+    @patch("agent.custom.action.ElysianRun.MoveInput.available", return_value=True)
+    def test_nearby_prompt_blocks_turn_short_strafe_once_then_reread(self, _):
+        for side in (1, -1):
+            r = self.navigation()
+            other = gate(19, 640 + 199 * side)
+            self.observe(r, "空梦", gate(3), other)
+            self.observe(r, "空梦", gate(3), other)
+            r.swipe.assert_called_once()
+            r.motion.walk.assert_called_once_with(r.context, 76 * side, .25, dy=0)
+            self.assert_no_entry(r)
+            self.observe(r, "黄金", gate(19), gate(3, 320))
+            self.assert_entered(r, "黄金")
 
     def test_third_floor_trial_prefers_shop_over_configured_first_choice(self):
         r = self.navigation(3, trial=True)
@@ -167,3 +181,75 @@ class GatePriorityTests(unittest.TestCase):
             if r.enter_pending:
                 break
         self.assert_entered(r, "空梦")
+
+    def test_partial_shop_anchor_stops_within_reach_and_waits_for_button(self):
+        # 12:15:07 读到左侧说明，右侧「前往」漏识别；旧版继续向前冲出交互区。
+        r = self.navigation(15)
+        r.items.extend([row("启动传送锚点", 30, 282), row("下一层将前往菲莉丝的商店", 38, 320)])
+        r.text = "".join(item["text"] for item in r.items)
+        r.frame_target = [gate(8)]
+        r.navigate()
+        self.assertEqual(r.state.phase, "复核门前提示")
+        self.assert_no_entry(r)
+        r.motion.walk.assert_not_called()
+        r.swipe.assert_not_called()
+        self.observe(r, "菲莉丝的商店", gate(19, 900))
+        self.assert_entered(r, "商店")
+
+    def test_missing_button_rechecks_before_fallback_and_honors_shop_priority(self):
+        r = self.navigation(15)
+        r.detect_gates.return_value = [gate(10, 920)]
+        for _ in range(3):
+            r.items = [row("启动传送锚点", 30, 282), row("下一层奖励黄金", 38, 320)]
+            r.text = "".join(item["text"] for item in r.items)
+            r.navigate()
+        self.assert_no_entry(r)
+        self.assertEqual(r.state.target, "商店")
+
+    @patch("agent.custom.action.ElysianRun.MoveInput.available", return_value=True)
+    def test_single_frame_turns_before_w_and_slows_near_gate(self, _available):
+        r = self.navigation(15)
+        # 12:13:47 起单门 x≈928→760，键盘 W 无法沿摇杆 dx 分量横移。
+        for cx in (928, 760):
+            marker = gate(8, cx)
+            marker["box"] = [cx-24, 225, 48, 93]
+            self.observe(r, None, marker)
+        self.assertEqual(r.swipe.call_count, 2)
+        r.motion.walk.assert_not_called()
+        self.observe(r, None, gate(8, 640))
+        r.motion.walk.assert_called_once_with(r.context, 0, .3)
+        self.assert_no_entry(r)
+
+    def test_lost_frame_restarts_search_after_one_short_step_without_occlusion(self):
+        r = self.navigation(15)
+        self.observe(r, None, gate(8))
+        self.observe(r, None)
+        self.observe(r, None)
+        self.assertEqual(r.motion.walk.call_count, 2)
+        r.motion.walk.assert_called_with(r.context, 0, .3)
+        r.swipe.assert_called_once()
+        self.assert_no_entry(r)
+
+    def test_near_frame_disappearing_after_walk_reverses_but_after_turn_does_not(self):
+        r = self.navigation(15)
+        large = gate(8)
+        large["box"] = [586, 170, 108, 240]
+        self.observe(r, None, large)
+        self.observe(r, None)
+        r.motion.walk.assert_called_with(r.context, 0, .25, dy=76)
+        self.assertEqual(r.frame_backsteps, 1)
+        large["box"][0] = 830
+        self.observe(r, None, large)
+        self.observe(r, None)
+        r.motion.walk.assert_called_with(r.context, 0, .3)
+        self.assertEqual(r.frame_backsteps, 1)
+        self.assert_no_entry(r)
+
+    def test_pink_rock_cracks_are_not_portals(self):
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        frame[140:340, 540:610] = (210, 70, 235)
+        frame[210:260, 565:585] = (255, 233, 255)
+        frame[230:240, 565:585] = 255
+        self.assertFalse(red_portals(frame))
+        frame[210:260, 565:585] = 255
+        self.assertEqual(len(red_portals(frame)), 1)

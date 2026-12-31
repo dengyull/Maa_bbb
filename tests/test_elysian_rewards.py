@@ -1,7 +1,9 @@
 """用 Maa 内存控制器回放周常领奖切页，不连接游戏。"""
 from pathlib import Path
+import re
 import unittest
 
+import jsonc
 from maa.controller import CustomController
 from maa.resource import Resource
 from maa.tasker import Tasker
@@ -59,6 +61,55 @@ class RewardScreen(CustomController):
 
 
 class WeeklyRewardTests(unittest.TestCase):
+    def test_coin_return_at_daily_reset_is_passive_and_requires_all_three_labels(self):
+        resource = Resource()
+        for name in ("base", "resource_win32", "resource_win32_jp", "resource_tw"):
+            self.assertTrue(resource.post_bundle(ROOT / name).wait().succeeded)
+            done = resource.get_node_data("乐土币-已满")
+            self.assertEqual(done["next"][0]["name"], "舰桥-跨日签到页")
+            node = resource.get_node_data("舰桥-跨日签到页")
+            self.assertEqual(node["action"]["type"], "DoNothing")
+            self.assertFalse(node["next"])
+            self.assertEqual(node["recognition"]["type"], "And")
+            checks = node["recognition"]["param"]["all_of"]
+            self.assertEqual(len(checks), 3)
+            for labels in (("每日签到", "十二月签到奖励", "领取"), ("每日簽到", "一月簽到獎勵", "領取")):
+                for label, check in zip(labels, checks):
+                    patterns = check["recognition"]["param"]["expected"]
+                    self.assertTrue(any(re.search(p, label) for p in patterns))
+                    self.assertFalse(any(re.search(p, "通关奖励") for p in patterns))
+
+    def test_coin_limit_only_stops_independent_farming_and_preserves_low_difficulty_loop(self):
+        resource = Resource()
+        for name in ("base", "resource_win32", "resource_win32_jp"):
+            self.assertTrue(resource.post_bundle(ROOT / name).wait().succeeded)
+        with (ROOT.parent / "tasks/工具/克莱茵打灰.json").open(encoding="utf-8") as config:
+            options = jsonc.load(config)["option"]
+
+        def apply_case(option, name):
+            case = next(c for c in options[option]["cases"] if c["name"] == name)
+            self.assertTrue(resource.override_pipeline(case["pipeline_override"]))
+
+        apply_case("要用什么刷等级", "浅层序列")
+        apply_case("克莱茵打灰浅层序列-难度选择", "浅层序列难度选择-安全")
+        cap = "克莱茵打灰-通用-乐土币刷满了"
+        switch = "克莱茵打灰-通用可选项-乐土币刷满后停止任务"
+        for setting, action in (("Yes", "StopTask"), ("No", "Click")):
+            apply_case(switch, setting)
+            node = resource.get_node_data(cap)
+            self.assertEqual(node["action"]["type"], action)
+            self.assertEqual(resource.get_node_data(PREFIX+"乐土币刷满了")["action"]["type"], "Click")
+            patterns = node["recognition"]["param"]["expected"]
+            for message, full in (("锈蚀之徽掉落已达上限", True), ("鏽蝕之徽掉落已達上限", True),
+                                  ("锈蚀之徽", False), ("锈蚀之徽掉落未达上限", False),
+                                  ("锈蚀之徽 × 80", False), ("本周掉落 900/1000", False)):
+                self.assertEqual(any(re.search(p, message) for p in patterns), full, message)
+            loop = resource.get_node_data("乐土刷级-浅层序列-已进入序列难度选择界面-次数结束")
+            self.assertTrue(loop.get("enabled", True))
+            self.assertEqual(loop["next"][0]["name"], "乐土刷级-接口层")
+            difficulty = resource.get_node_data("乐土刷级-浅层序列-已选中所需序列难度")
+            self.assertEqual(difficulty["recognition"]["param"]["expected"], [".*安全"])
+
     def test_keyboard_returns_via_arrow_instead_of_escape(self):
         resource = Resource()
         for name in ("base", "resource_win32", "resource_win32_jp"):
@@ -89,6 +140,7 @@ class WeeklyRewardTests(unittest.TestCase):
         patch = {name: {"pre_delay": 0, "post_delay": 0, "timeout": 500, "rate_limit": 10}
                  for name in (LOBBY, HOLD, CLICK, RELEASE, ENTERED, CLAIMED)}
         patch[PREFIX + "乐土币刷满了"] = {"enabled": False}
+        patch["乐土入口-网络重试"] = {"enabled": False}
         patch[CLAIMED].update(action="DoNothing", next=[])
         job = tasker.post_task(LOBBY, patch).wait()
         self.assertTrue(job.succeeded)

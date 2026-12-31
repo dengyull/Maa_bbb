@@ -284,7 +284,8 @@
         "key": 27,
         "post_delay": 5000
     },
-    "点击主菜单处的出击": {
+    // 遮罩下的出击模板仍能有 0.96 的相似度。底图仅用于检测前景，不得直接点击。
+    "舰桥-出击底图": {
         "recognition": {
             "type": "TemplateMatch",
             "param": {
@@ -299,8 +300,55 @@
                 ]
             }
         },
-        "action": "Click",
-        "post_delay": 1500
+        "action": "DoNothing"
+    },
+    "舰桥-出击文字明亮": {
+        "recognition": "ColorMatch", "roi": [1090, 312, 170, 90],
+        "lower": [170, 170, 170], "upper": [255, 255, 255], "count": 250, "connected": false
+    },
+    "点击主菜单处的出击": {
+        "recognition": {"type": "And", "param": {
+            "all_of": ["舰桥-出击底图", "舰桥-出击文字明亮"], "box_index": 0
+        }},
+        "action": "Click", "post_delay": 1500
+    },
+    "舰桥-主菜单图标明亮": {
+        "recognition": "ColorMatch", "roi": [896, 273, 270, 297],
+        "lower": [170, 170, 170], "upper": [255, 255, 255], "count": 300, "connected": false
+    },
+    "舰桥-活动广告提示": {
+        "recognition": {"type": "Or", "param": {"any_of": [
+            {"recognition": "OCR", "roi": [390, 615, 500, 100], "expected": ["[点點][击擊]空白(区域|區域|处|處|位置)?[关關][闭閉]"]},
+            {"recognition": "OCR", "roi": [240, 325, 800, 270], "expected": ["[点點][击擊]前往"]}
+        ]}}
+    },
+    "舰桥-活动广告遮挡": {
+        "recognition": {"type": "And", "param": {"all_of": [
+            {"recognition": {"type": "Or", "param": {"any_of": ["舰桥-出击底图", "返回主页后强制结束任务"]}}},
+            "舰桥-活动广告提示"
+        ]}}
+    },
+    "舰桥-关闭活动广告": {
+        "recognition": {"type": "And", "param": {
+            "all_of": [
+                "舰桥-活动广告遮挡",
+                {"recognition": {"type": "Or", "param": {"any_of": [
+                    {"recognition": "TemplateMatch", "roi": [1160, 0, 120, 100], "template": ["通用/叉叉.png"], "threshold": 0.85},
+                    {"recognition": "OCR", "roi": [1160, 0, 120, 100], "expected": ["^[Xx×]$"]}
+                ]}}}
+            ], "box_index": 1
+        }},
+        "action": "Click", "max_hit": 3, "pre_delay": 0, "post_delay": 1100
+    },
+    "舰桥-等待广告关闭按钮": {
+        // 海报可能先于关闭按钮出现。只等新帧，识别不到关闭按钮时不按固定坐标。
+        "recognition": {"type": "Or", "param": {"any_of": ["舰桥-活动广告遮挡"]}},
+        "action": "DoNothing", "max_hit": 3, "pre_delay": 0, "post_delay": 550
+    },
+    "舰桥-等待活动广告消失": {
+        "recognition": {"type": "Or", "param": {"any_of": ["舰桥-活动广告遮挡"]}},
+        "next": ["[JumpBack]舰桥-关闭活动广告", "成功进入游戏主菜单"], "timeout": 4000,
+        "focus": {"Node.Action.Starting": "活动遮挡舰桥，等待恢复，未点击活动入口"}
     },
     "点击出击的挑战": {
         "roi": [

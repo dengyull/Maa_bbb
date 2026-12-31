@@ -16,6 +16,8 @@ DRAGON = "逆命魔龙·降临！"
 BUTTONS = ("角色详情", "确定队伍")
 OPEN = call(112, 320, 1.4)
 CONFIRM = call(1164, 667, 1.5)
+RETRY = call(1146, 667, 1.5, hold=.26)
+REOPEN = call(145, 365, 1.4, hold=.25)
 
 
 def line(text, x=800, y=583):
@@ -168,10 +170,57 @@ class PickerTests(unittest.TestCase):
 
     def test_unconfirmed_team_page_never_repeats_the_overlapping_launch_click(self):
         ui = playback((self.selected, BUTTONS), self.proof, self.proof,
-                      (self.selected, BUTTONS), team=(True, False))
+                      (self.selected, BUTTONS), *[(screen(), ())] * 4, team=(True,) + (False,) * 5)
         with self.assertRaisesRegex(RuntimeError, "战前队伍页"):
             picker.choose_armor(ui, RITA)
         self.assertEqual(ui.tap.call_args_list, [OPEN, CONFIRM])
+
+    def submit(self, polls):
+        ui = playback((self.selected, BUTTONS))
+        ui.read.side_effect = None
+        ui.read.return_value = [line("角色详情", 867, 650), line("确定队伍", 1082, 650)]
+        ui.context.run_recognition.side_effect = [
+            None if hit is None else SimpleNamespace(hit=hit) for hit in polls]
+        return ui
+
+    def retry_rows(self, role=RITA):
+        return [line("角色详情", 867, 650), line("确定队伍", 1082, 650), line(role)]
+
+    def test_confirm_retries_only_after_two_frames_of_the_same_selected_card(self):
+        ui = self.submit([False, False, False, True])
+        ui.read.return_value = self.retry_rows()
+        picker._confirm_team(ui, RITA, (77, 145))
+        self.assertEqual(ui.tap.call_args_list, [CONFIRM, RETRY])
+        self.assertEqual(ui.wait.call_count, 2)
+
+    def test_slow_transition_and_conflicting_evidence_do_not_trigger_retry(self):
+        for wrong in ([], self.retry_rows(TIME), self.retry_rows()[:-1],
+                      self.retry_rows() + [line("开始战斗", 1082, 650)],
+                      [line(RITA), line("角色详情", 867, 650), line("确定队伍", 867, 650)]):
+            with self.subTest(rows=wrong):
+                ui = self.submit([False, False, False, False, True])
+                ui.read.side_effect = [self.retry_rows(), self.retry_rows(), wrong,
+                                       self.retry_rows(), self.retry_rows()]
+                picker._confirm_team(ui, RITA, (77, 145))
+                self.assertEqual(ui.tap.call_args_list, [CONFIRM])
+
+    def test_retry_needs_marker_and_a_completed_team_probe(self):
+        for marker, probe in ((True, None), (False, False)):
+            ui = self.submit([False, probe, False, True])
+            def read(roi):
+                if roi[1] == 556 and not marker:
+                    ui.frame = screen((77, 145, 1))
+                return self.retry_rows()
+            ui.read.side_effect = read
+            picker._confirm_team(ui, RITA, (77, 145))
+            self.assertEqual(ui.tap.call_args_list, [CONFIRM])
+
+    def test_repeated_misses_stop_even_with_valid_proof(self):
+        ui = self.submit([False] * 11)
+        ui.read.return_value = self.retry_rows()
+        with self.assertRaisesRegex(RuntimeError, "战前队伍页"):
+            picker._confirm_team(ui, RITA, (77, 145))
+        self.assertEqual(ui.tap.call_args_list, [CONFIRM, RETRY, call(1182, 667, 1.5, hold=.26)])
 
     def test_do_not_enter_picker_on_unrecognized_page(self):
         ui = playback((screen(), ()), team=(False,))
@@ -183,11 +232,25 @@ class PickerTests(unittest.TestCase):
         ui = playback((screen(), ("开始战斗",)), (self.selected, BUTTONS),
                       self.proof, self.proof, (self.selected, BUTTONS), team=(True, True, True))
         picker.choose_armor(ui, RITA)
-        self.assertEqual(ui.tap.call_args_list, [OPEN, OPEN, CONFIRM])
+        self.assertEqual(ui.tap.call_args_list, [OPEN, REOPEN, CONFIRM])
         ui = playback((screen(), ()), team=(True, False))
         with self.assertRaisesRegex(RuntimeError, "队伍页"):
             picker.choose_armor(ui, RITA)
         self.assertEqual(ui.tap.call_args_list, [OPEN])
+
+    def test_two_missed_party_clicks_can_recover_without_pressing_start(self):
+        team = (screen(), ("开始战斗",))
+        ui = playback(team, team, (self.selected, BUTTONS), self.proof, self.proof,
+                      (self.selected, BUTTONS), team=(True,) * 4)
+        picker.choose_armor(ui, RITA)
+        self.assertEqual(ui.tap.call_args_list, [OPEN, REOPEN, call(96, 268, 1.4, hold=.25), CONFIRM])
+
+    def test_persistent_party_misses_never_leave_captain_slot(self):
+        ui = playback(*[(screen(), ("开始战斗",))] * 4, team=(True,) * 4)
+        with self.assertRaisesRegex(RuntimeError, "选人页面"):
+            picker.choose_armor(ui, RITA)
+        self.assertEqual(len(ui.tap.call_args_list), 4)
+        self.assertTrue(all(50 < c.args[0] < 200 for c in ui.tap.call_args_list))
 
     def test_missed_card_click_rechecks_portrait_and_selection(self):
         cards = screen((77, 145, 1))

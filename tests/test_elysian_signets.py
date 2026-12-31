@@ -5,13 +5,14 @@ import threading
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import numpy as np
 
 from agent.custom.action.ElysianRun import ElysianRun
-from agent.custom.utils.ElysianPolicy import RunState, gate_order, signet_key
+from agent.custom.utils.ElysianPolicy import RunState, gate_order, shop_rows, signet_key
 from agent.custom.utils.ElysianSignets import ShopInventory, load_families, log_candidates, rank_rows
+from agent.custom.utils.ElysianVision import shop_row_selected
 
 
 class SignetJournalTests(unittest.TestCase):
@@ -126,6 +127,56 @@ class SignetJournalTests(unittest.TestCase):
         self.assertTrue(inv.scanned)
         target = next(iter(inv.goods.values()))
         self.assertIn((None, 0), [inv.locate(target, []) for _ in range(10)])
+
+
+class ShopTopRowTests(unittest.TestCase):
+    @staticmethod
+    def selected_frame(bottom):
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        for x in (229, 1241):
+            frame[80:bottom-10, x:x+2] = 255
+        frame[bottom, 245:1227] = 255
+        return frame
+
+    def test_top_row_purchase_replays_first_click_without_reselecting(self):
+        # 两次实录中首行已选中，上一版却又点了两次商品，始终没有按购买。
+        for floor, title, coins, top, anchor, price_y, bottom in (
+                (9, "漏尽之箴言+2", 476, 75, 82, 142, 192),
+                (16, "第一幕「魔术」+1", 1238, 83, 88, 152, 200)):
+            with self.subTest(floor=floor):
+                r = ElysianRun(threading.Event(), Mock(), Mock(), ".")
+                r.state.floor = floor
+                r.state.signet_priority = [title]
+                r.phase = Mock()
+                r.click = Mock(return_value=True)
+                r.frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+                rows = [("购买刻印", 57, 86), ("升级刻印", 57, 152), (str(coins), 1165, 19),
+                        (title, 372, top), ("普通", 1190, anchor), ("229", 1180, price_y)]
+                r.items = [{"text": t, "box": [x, y, 60, 25]} for t, x, y in rows]
+                r.items.append({"text": "购买刻印", "box": [1098, 656, 104, 30]})
+                r.text = "".join(i["text"] for i in r.items)
+                for _ in range(3):
+                    r.inventory.observe(shop_rows(r.items))
+                r.read = Mock(side_effect=lambda: setattr(r, "frame", self.selected_frame(bottom)))
+                r.shop()
+                self.assertEqual(r.click.call_args_list, [
+                    call(530, top+15, .65, hold=.14), call(1150, 671, .8, hold=.22)])
+                self.assertEqual(r.shop_pending[:3], (title, coins, 229))
+                self.assertFalse(r.state.acquired)  # 尚未核对扣款与售罄
+
+    def test_clipped_row_requires_both_sides_and_its_own_bottom(self):
+        for y in (100, 108):
+            frame = self.selected_frame(y+92)
+            self.assertTrue(shop_row_selected(frame, y))
+            for x in (229, 1241):
+                partial = frame.copy()
+                partial[120:140, x:x+2] = 0
+                self.assertFalse(shop_row_selected(partial, y))
+            self.assertFalse(shop_row_selected(self.selected_frame(y+104), y))
+            self.assertFalse(shop_row_selected(np.full_like(frame, 255), y))
+            frame[:y+80] = 0
+            self.assertFalse(shop_row_selected(frame, y))
+        self.assertFalse(shop_row_selected(self.selected_frame(191), 99))
 
 
 class ShopRetryTests(unittest.TestCase):

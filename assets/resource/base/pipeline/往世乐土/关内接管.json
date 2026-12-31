@@ -1,4 +1,104 @@
 {
+    "乐土周常-日期": {
+        "enabled": false,
+        "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"weekday": 2}}}
+    },
+    "乐土关内-目标配置": {
+        "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"goal": "clear"}}}
+    },
+    "乐土入口-等待转场": {
+        "action": "DoNothing", "max_hit": 3, "pre_delay": 0, "post_delay": 750
+    },
+    "乐土入口-网络重试": {
+        "recognition": {"type": "And", "param": {
+            "all_of": [
+                {"recognition": "OCR", "roi": [320, 100, 660, 265], "expected": ["[网網][络路絡]([连連]接失[败敗]|[错錯][误誤]|[连連]接[错錯][误誤])"]},
+                {"recognition": "OCR", "roi": [300, 375, 690, 200], "expected": ["^(重[试試]|重新[连連]接|重[连連])$"]}
+            ], "box_index": 1
+        }},
+        "action": "Click", "max_hit": 3, "post_delay": 1800
+    },
+    "乐土币-跨日签到返回": {
+        "recognition": {"type": "And", "param": {
+            "all_of": [
+                "舰桥-跨日签到页",
+                {"recognition": {"type": "Or", "param": {"any_of": [
+                    "点击叉叉", "点击左上角返回",
+                    {"recognition": "OCR", "roi": [0, 0, 175, 80], "expected": ["^返回$"]}
+                ]}}}
+            ], "box_index": 1
+        }},
+        "action": "Click", "max_hit": 3, "post_delay": 1000,
+        "focus": {"Node.Action.Starting": "关闭签到页面，继续本次乐土任务"}
+    },
+    "乐土入口-活动遮挡": {
+        "recognition": {"type": "Or", "param": {"any_of": ["舰桥-活动广告遮挡"]}},
+        "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"failure": true}}},
+        "focus": {"Node.Action.Starting": "活动仍遮挡舰桥，未点击出击，保留当前页面"}
+    },
+    "乐土入口-关闭活动广告": {
+        "recognition": {"type": "Or", "param": {"any_of": ["舰桥-关闭活动广告"]}},
+        "action": "Click", "max_hit": 3, "pre_delay": 0, "post_delay": 1100,
+        "focus": {"Node.Action.Starting": "关闭舰桥活动广告，继续本次乐土任务"}
+    },
+    "乐土币-从舰桥返回": {
+        "recognition": "TemplateMatch", "template": ["主页UI/休伯利安主界面.png"],
+        "next": ["[JumpBack]乐土入口-网络重试", "[JumpBack]乐土币-跨日签到返回",
+                 "[JumpBack]乐土入口-关闭活动广告", "[JumpBack]舰桥-等待广告关闭按钮", "乐土入口-活动遮挡",
+                 "乐土币-回到大厅", "[JumpBack]往世乐土-点击进入往世乐土",
+                 "[JumpBack]乐土入口-复核舰桥", "[JumpBack]往世乐土-点击出击的挑战"],
+        "on_error": ["乐土币-未能确认"]
+    },
+    "乐土币-回到大厅": {
+        "recognition": "OCR", "roi": [1060, 175, 220, 310],
+        "expected": ["命定的歧路", "装甲强化", "裝甲強化", "追忆之皿", "追憶之皿"],
+        "next": ["乐土币-保留旧局", "[JumpBack]乐土入口-网络重试", "[JumpBack]往世乐土-打完领奖-乐土币刷满了", "[JumpBack]乐土刷级-通用-关卡效果变化", "乐土币-检查掉落", "[JumpBack]往世乐土-点击选择深层序列", "[JumpBack]往世乐土-打开快速出击"],
+        "on_error": ["乐土币-未能确认"]
+    },
+    "乐土币-保留旧局": {
+        "recognition": "OCR",
+        "expected": ["当前挑战进度", "當前挑戰進度", "是否放弃并结算", "是否放棄並結算", "^直接结算$", "^直接結算$"],
+        "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"failure": true}}},
+        "focus": {"Node.Action.Starting": "已有挑战未结束，保留原局，不开始补刷"}
+    },
+    "乐土币-恢复获取上限": {
+        "recognition": {"type": "And", "param": {"all_of": [
+            {"recognition": "OCR", "roi": [530, 80, 230, 60], "expected": ["^道具[获獲]取上限$"]},
+            {"recognition": "OCR", "roi": [343, 139, 180, 360], "expected": ["^[锈鏽銹][蚀蝕]之徽$"]}
+        ]}},
+        "action": "DoNothing"
+    },
+    "乐土币-检查掉落": {
+        "recognition": "TemplateMatch",
+        "roi": [132, 509, 329, 133],
+        "template": ["周常/往世乐土/导航/已进入乐土深层序列.png"],
+        "action": {"type": "Custom", "param": {"custom_action": "ElysianPreparation", "custom_action_param": {"step": "coins"}}},
+        "next": ["乐土币-分流"], "on_error": ["乐土币-未能确认"]
+    },
+    "乐土币-分流": {"next": ["乐土币-未能确认"], "on_error": ["乐土币-未能确认"]},
+    "乐土币-已满": {
+        "focus": {"Node.Action.Starting": "本周乐土币已刷满，返回舰桥"},
+        "next": ["舰桥-跨日签到页", "[JumpBack]乐土入口-网络重试", "成功进入游戏主菜单", "[JumpBack]往世乐土-打完领奖-领完奖点返回", "[JumpBack]往世乐土-领奖返回主菜单"],
+        "timeout": 30000, "on_error": ["乐土币-未能确认"]
+    },
+    "舰桥-跨日签到页": {
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": [
+                    {"recognition": "OCR", "roi": [1, 75, 230, 90], "expected": ["^每日[签簽]到$"]},
+                    {"recognition": "OCR", "roi": [475, 1, 491, 83], "expected": ["月\\s*[签簽]到[奖獎][励勵]"]},
+                    {"recognition": "OCR", "roi": [610, 633, 289, 84], "expected": ["^[领領]取$"]}
+                ]
+            }
+        },
+        "action": "DoNothing",
+        "focus": {"Node.Action.Starting": "已返回舰桥，保留跨日签到奖励"}
+    },
+    "乐土币-未能确认": {
+        "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"failure": true}}},
+        "focus": {"Node.Action.Starting": "无法确认乐土币进度或减负入口，停止补刷并返回舰桥"}
+    },
     "乐土战前-减负配置": {
         "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"prefer_reduced": false}}}
     },
@@ -14,9 +114,14 @@
         "post_delay": 1000,
         "on_error": ["乐土战前-准备失败停止"]
     },
+    "乐土战前-复核出击按钮": {
+        "recognition": {"type": "OCR", "param": {
+            "roi": [1000, 639, 258, 66], "expected": ["^[开開]始[战戰][斗鬥]$"]
+        }}
+    },
     "乐土战前-准备失败停止": {
-        "action": "StopTask",
-        "focus": {"Node.Action.Starting": "未确认挑战难度或出战角色，保留现场并停止出击"}
+        "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"failure": true}}},
+        "focus": {"Node.Action.Starting": "未确认挑战难度或出战角色，停止出击并返回舰桥"}
     },
     "乐土战前-同步配置": {
         "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"enabled": true, "last_two": true}}}
@@ -44,8 +149,8 @@
         "post_delay": 0
     },
     "乐土战前-同步失败停止": {
-        "action": "StopTask",
-        "focus": {"Node.Action.Starting": "战前增益未与配置一致，保留现场并停止本任务"}
+        "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"failure": true}}},
+        "focus": {"Node.Action.Starting": "战前增益未与配置一致，停止出击并返回舰桥"}
     },
     "乐土关内-入口配置": {
         "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"stage_only": false}}}
@@ -82,7 +187,7 @@
         "focus": {
             "Node.Action.Starting": "已识别当前挑战，接管乐土关内流程",
             "Node.Action.Succeeded": "关内通关结算完成，继续领取周常奖励",
-            "Node.Action.Failed": "关内流程未完成，已保留现场及运行记录"
+            "Node.Action.Failed": "关内流程未完成，已保存运行记录，准备返回舰桥"
         },
         "next": ["往世乐土-打完领奖-按住alt"],
         "on_error": ["乐土关内-失败停止"],
@@ -90,7 +195,7 @@
         "post_delay": 0
     },
     "乐土关内-失败停止": {
-        "action": "StopTask",
-        "focus": {"Node.Action.Starting": "乐土关内未完成，停止本任务，不继续领奖"}
+        "action": {"type": "Custom", "param": {"custom_action": "ElysianConfigure", "custom_action_param": {"failure": true}}},
+        "focus": {"Node.Action.Starting": "乐土任务未完成，跳过领奖并返回舰桥"}
     }
 }

@@ -21,7 +21,12 @@
         "recognition": {
             "type": "Or",
             "param": {
-                "any_of": ["返回主页后强制结束任务", "桌面端-舰桥出击与家园"]
+                "any_of": [
+                    {"recognition": {"type": "And", "param": {
+                        "all_of": ["返回主页后强制结束任务", "舰桥-主菜单图标明亮"], "box_index": 0
+                    }}},
+                    "桌面端-舰桥出击与家园"
+                ]
             }
         }
     },

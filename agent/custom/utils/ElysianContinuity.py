@@ -4,6 +4,7 @@ import os
 import re
 from datetime import datetime
 
+from .ElysianDifficulty import DIFFICULTIES
 from .ElysianPolicy import (choice_rows, normalize, read_floor, read_score, read_shop_coins,
                             shop_page, shop_rows, signet_key)
 
@@ -14,15 +15,19 @@ def _terminal(items):
                          i["text"]) for i in items)
 
 
+def _hud_coins(items):
+    coins = [i["text"].strip() for i in items if i["box"][0] >= 1190
+             and i["box"][1] < 60 and re.fullmatch(r"[0-9]{1,5}", i["text"].strip())]
+    return int(coins[0]) if len(coins) == 1 else None
+
+
 def hud_identity(items):
     if _terminal(items):
         return None
-    floor, score = read_floor(items), read_score(items)
-    coins = [i["text"].strip() for i in items if i["box"][0] >= 1190
-             and i["box"][1] < 60 and re.fullmatch(r"[0-9]{1,5}", i["text"].strip())]
-    if not floor or not 8 <= floor[0] <= 18 or floor[1] not in (17, 18) or not score or len(coins) != 1:
+    floor, score, coins = read_floor(items), read_score(items), _hud_coins(items)
+    if not floor or not 8 <= floor[0] <= 18 or floor[1] not in (17, 18) or not score or coins is None:
         return None
-    return floor, score, int(coins[0])
+    return floor, score, coins
 
 
 def _process_exited(pid):
@@ -45,6 +50,28 @@ def _process_exited(pid):
         kernel.CloseHandle(handle)
 
 
+def _defeat_page(items):
+    """只允许跨过已确认的战败提示或重试页，不能跨过放弃、进度或结算。"""
+    text = normalize("".join(row["text"] for row in items))
+    if any(key in text for key in ("是否放弃", "结算后将清空", "点击空白处关闭界面", "挑战结束", "当前挑战进度")):
+        return False
+    if "直接结算" in text or "重新挑战本层" in text:
+        def button(title, low, high):
+            return any(normalize(row["text"]) == title and low <= row["box"][0] <= high
+                       and 600 <= row["box"][1] <= 700 for row in items)
+        return (button("重新挑战本层", 700, 888) and button("直接结算", 990, 1230)
+                and "挑战得分" in text)
+    return ("装甲强化" in text and "英桀的刻印" in text and
+            any(normalize(row["text"]) == "战斗失败" and 300 <= row["box"][0] <= 460
+                and 150 <= row["box"][1] <= 245 for row in items))
+
+
+def _retry_stop(saved):
+    return (saved.get("result") == "需要处理" and saved.get("phase") == "本层战斗失败"
+            and saved.get("floor_defeats") == 3 and 8 <= saved["floor"] <= 17
+            and saved.get("reason", "").startswith("同层连续战败 3 次"))
+
+
 def _interrupted(saved, last):
     if "last_frame" not in saved and "settlement_requested" not in saved:
         return saved["result"] == "已停止"  # 兼容旧版主动停止记录。
@@ -52,19 +79,46 @@ def _interrupted(saved, last):
         return False
     if saved["result"] in ("已停止", "异常停止"):
         return True
-    if saved["result"] != "运行中" or not _process_exited(saved.get("pid")):
-        return False
-    # 进程崩溃时可能只写出了状态，拒绝用很早以前留存的画面补最后一帧。
+    if _retry_stop(saved):
+        return _defeat_page(json.loads(last.read_text("utf-8")))
+    return (saved["result"] == "运行中" and _process_exited(saved.get("pid"))
+            and _recent_frame(saved, last))
+
+
+def _recent_frame(saved, last):
+    # 进程可能只写出了状态，拒绝用很早以前留存的画面补最后一帧。
     at = datetime.fromtimestamp(int(last.name.split("-")[0]) / 1e9)
     return -1 <= (datetime.fromisoformat(saved["updated_at"]) - at).total_seconds() <= 30
 
 
-def _boundary(frames, *, end=False):
+def _recheck_timeout(saved, last, identity, recheck_hud):
+    """仅对等待超时停机的原始末帧补识别楼层。原图上的得分和银币须已读出并相符。"""
+    if (not recheck_hud or not 8 <= saved["floor"] <= 16
+            or saved["result"] != "需要处理" or saved.get("phase") != "等待画面"
+            or saved.get("reason") != "当前画面连续 35 秒未能识别，已停止并保存截图"
+            or saved.get("last_frame") != last.name or saved.get("settlement_requested") is not False
+            or not _process_exited(saved.get("pid")) or not _recent_frame(saved, last)):
+        return False
+    items = json.loads(last.read_text("utf-8"))
+    image = last.with_suffix(".png")
+    if (_terminal(items) or shop_page(items) or read_floor(items) is not None
+            or (read_score(items), _hud_coins(items)) != identity[1:]
+            or not image.is_file() or not image.stat().st_size):
+        return False
+    try:
+        return hud_identity(recheck_hud(image, items)) == identity
+    except RuntimeError:
+        return False
+
+
+def _boundary(frames, *, end=False, retry=False):
     """读取任务交界的第一张完整 HUD 和遮挡它的菜单。不可跨过未知画面。"""
     panel = balance = None
     # 实测同一商店连续留图 80 张；接管时只需退出菜单，不允许先购物再补对余额。
     for frame in (reversed(frames[-128:]) if end else frames[:8]):
         items = json.loads(frame.read_text("utf-8"))
+        if retry and _defeat_page(items):
+            continue
         if _terminal(items):
             break
         if {"战况报告", "往世乐土", "状态列表"} <= {
@@ -154,19 +208,21 @@ def _extra_gate_verified(frames, score):
     return False
 
 
-def reduced_origin(output, state, identity, required, *, shop_visits=None):
-    """只回溯首尾画面一致的相邻中断。整条链核验通过后才合并已完成的商店楼层。"""
+def resume_origin(output, state, identity, required, *, shop_visits=None, recheck_hud=None):
+    """回溯相邻中断的初始战前难度及减负来源，仅在整条证据链成立时合并已完成商店。"""
     if not (identity and output and state.role_verified and state.build_verified) or state.trial:
         return None
     if identity[0] != (state.floor, state.total):
         return None
     owned = {signet_key(title) for title in state.acquired}
     completed = set()
+    before = None
     try:
         current = sorted(output.glob("*-floor*.json"))
         panel = None
+        retry_entry = bool(current and _defeat_page(json.loads(current[0].read_text("utf-8"))))
         if current:
-            opening, panel = _boundary(current)
+            opening, panel = _boundary(current, retry=retry_entry)
             if opening != identity:
                 return None
         history = sorted((p for p in output.parent.iterdir() if p.name < output.name
@@ -188,30 +244,56 @@ def reduced_origin(output, state, identity, required, *, shop_visits=None):
             if signet_key(required) not in owned or sum(len(key) >= 4 for key in owned) < 2:
                 return None
             frames = sorted(previous.glob("*-floor*.json"))
-            if not frames or not _interrupted(saved, frames[-1]):
+            if not frames:
                 return None
-            boundary = _boundary(frames, end=True)
-            if boundary != (identity, panel) and not (
-                    boundary == (None, None) and panel is None and _interrupted_animation(frames, saved, identity)):
+            retry_stop = _retry_stop(saved)
+            if retry_entry and not retry_stop:
                 return None
+            if _interrupted(saved, frames[-1]):
+                boundary = _boundary(frames, end=True, retry=retry_stop)
+                if boundary != (identity, panel) and not (
+                        boundary == (None, None) and panel is None and _interrupted_animation(frames, saved, identity)):
+                    return None
+            elif panel is not None or not _recheck_timeout(saved, frames[-1], identity, recheck_hud):
+                return None
+            if state.floor == 17 and identity[0][0] == 17 and before is None:
+                # 在首领战结束后、进英桀门前停止。只能沿同一局回溯真实的战前得分。
+                for sample in reversed(frames[-80:]):
+                    items = json.loads(sample.read_text("utf-8"))
+                    if _terminal(items):
+                        break
+                    floor = read_floor(items)
+                    if not floor:
+                        continue
+                    if floor != identity[0]:
+                        break
+                    score = read_score(items)
+                    if score is not None and 0 < score < identity[1]:
+                        before = score
+                        break
             # 只有 leave_shop 记录的楼层表示已完成。旧版本中间一段可能没有继承前一段的记录。
             visits = saved.get("shop_visits")
             if isinstance(visits, list):
                 completed.update(f for f in visits if type(f) is int and 1 <= f <= min(saved_floor[0], state.floor))
             first = json.loads(frames[0].read_text("utf-8"))
-            opening, panel = _boundary(frames)
+            retry_entry = _defeat_page(first)
+            opening, panel = _boundary(frames, retry=retry_entry)
             reduced = any(i["box"][0] < 310 and i["box"][1] < 75 and
                           re.fullmatch(r"抵[达達][层層][数數][-－—–:：]?[减減][负負][层層]", i["text"].strip())
                           for i in first)
             # 连续在额外房间中断可逐段回溯。真正从 17 跨到 18 的那段仍须验证进门。
             if extra and (reduced or opening != identity) and not _extra_gate_verified(frames, identity[1]):
                 return None
-            if reduced:
-                if _terminal(first) or read_floor(first):
+            # 战前实际核对的难度只写在初始启动记录。不能从较晚接管时的 GUI 配置推断。
+            difficulty = saved.get("start_difficulty", "")
+            if not isinstance(difficulty, str) or (difficulty and difficulty not in DIFFICULTIES):
+                return None
+            if reduced or difficulty:
+                if _terminal(first) or retry_entry or (reduced and read_floor(first)):
                     return None
                 if shop_visits is not None:
                     shop_visits[:] = sorted(completed.union(shop_visits))
-                return previous.name
+                return previous.name, reduced, difficulty, before
             identity = opening
             if not identity:
                 return None
@@ -219,4 +301,15 @@ def reduced_origin(output, state, identity, required, *, shop_visits=None):
     except (OSError, OverflowError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         # 缺帧、残缺日志或旧格式一概不沿用减负标记。
         return None
+    return None
+
+
+def reduced_origin(output, state, identity, required, *, shop_visits=None):
+    """兼容仅关心减负标记的调用方。"""
+    completed = [] if shop_visits is None else list(shop_visits)
+    origin = resume_origin(output, state, identity, required, shop_visits=completed)
+    if origin and origin[1]:
+        if shop_visits is not None:
+            shop_visits[:] = completed
+        return origin[0]
     return None

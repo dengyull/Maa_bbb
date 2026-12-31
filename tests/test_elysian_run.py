@@ -1,4 +1,5 @@
 """回放乐土画面切换，并用真实 Maa 资源检查桌面端任务覆盖。不连接控制器。"""
+import json
 import tempfile
 import threading
 import time
@@ -13,7 +14,7 @@ from maa.resource import Resource
 from maa.tasker import LoggingLevelEnum, Tasker
 
 from agent.custom.action.ElysianIntegration import ElysianConfigure, ElysianInStage, handover_patch
-from agent.custom.action.ElysianRun import ElysianRun, RunHalt, read_keyboard_sp
+from agent.custom.action.ElysianRun import ElysianRun, RunHalt, read_keyboard_energy, read_keyboard_sp
 from agent.custom.utils.ElysianVision import shop_row_selected
 
 
@@ -86,6 +87,11 @@ class RunTests(unittest.TestCase):
             clock.return_value = 115
             r.navigate_after_battle()
             r.navigate.assert_called_once()
+
+    def test_peregrine_requires_consistent_energy_capacity(self):
+        cap = line("84/168", 786, 689)
+        self.assertEqual(read_keyboard_energy([cap, line("360/600", 1000, 485)]), (84, 168))
+        self.assertEqual(read_keyboard_energy([cap, line("84/237", 780, 690)]), (None, None))
 
     def test_huashang_sp_reads_only_complete_and_unambiguous_keyboard_hud(self):
         sp = line("115/265", 755, 691)
@@ -450,6 +456,9 @@ class RunTests(unittest.TestCase):
             self.frame(line(name, 120, 280))
             r.navigate()
         r.context.tasker.controller.post_click_key.assert_not_called()
+        r.navigate()  # 同一帧不重复累计。
+        r.context.tasker.controller.post_click_key.assert_not_called()
+        self.frame(line("黄金", 120, 280))
         r.navigate()
         r.context.tasker.controller.post_click_key.assert_called_once_with(82)
         self.assertEqual(r.state.target, "黄金")
@@ -815,6 +824,212 @@ class RunTests(unittest.TestCase):
         self.assertTrue(r.final_clear)
         r.navigate.assert_called_once()
 
+    def failed_boss(self, floor=12):
+        r = self.navigation()
+        r.state.floor = floor
+        r.state.role_verified = r.state.build_verified = bool(floor)
+        r.fresh_run = r.final_exit = r.final_gate_clicked = False
+        r.combat_args = SimpleNamespace(custom_action_param={})
+        r.frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        self.retry_button = line("重新挑战本层", 790, 647)
+        self.retry_button["box"][2:] = [187, 37]
+        self.direct = line("直接结算", 1068, 645)
+        self.score = line("挑战得分", 786, 363)
+        self.frame(self.score, self.retry_button, self.direct)
+        return r
+
+    def return_to_boss(self, floor=12):
+        r = self.runner
+        self.frame(line(f"抵达层数-{floor}/17", 50, 20), line("得分9900", 35, 86))
+        r.arena.return_value = True
+        r.step()
+        self.assertTrue(r.retry.requested)
+        r.step()
+        self.assertIsNone(r.retry.started)
+        r.arena.return_value = False
+
+    def test_full_run_retries_twice_and_records_each_loss_once(self):
+        r = self.failed_boss()
+        r.reduced_run = True
+        r.state.acquired = ["逸兴"]
+        r.state.shop_visits = [9]
+        r.floor_since = time.monotonic() - 370
+        r.combat.entry_progress[12] = 3
+        r.combat.recent_actions.extend(["weapon", "branch"])
+        r.retry.last_status.update(hp=.15, sp=.98, sword_stacks=4)
+        r.battle_finished = True
+        r.score_wait_until = r.await_reward_until = time.monotonic() + 7
+        for attempt in (1, 2):
+            old = r.combat
+            self.frame(line("战斗失败", 321, 154))
+            r.step()
+            r.step()
+            self.assertEqual(r.retry.defeats, attempt)
+            r.click.assert_called_once_with(640, 650, 1)
+            r.click.reset_mock()
+            # Tower 第 12 层的初帧，得分标题稍后才出现。
+            self.frame(self.retry_button, line("晦暗无光之地IV", 820, 295), self.direct)
+            r.step()
+            r.click.assert_not_called()
+            self.frame(self.score, self.retry_button, self.direct)
+            r.step()
+            r.step()
+            self.frame()
+            r.step()
+            r.click.assert_called_once_with(883.5, 665.5, 1.5, hold=.14)
+            r.click.reset_mock()
+            self.return_to_boss()
+            self.assertIsNot(r.combat, old)
+            self.assertEqual(r.combat.entry_progress, {})
+            self.assertFalse(r.battle_finished or r.await_reward_until or r.score_wait_until)
+            self.assertLess(time.monotonic() - r.floor_since, 5)
+            self.assertTrue(r.state.build_verified and r.state.role_verified and r.reduced_run)
+            self.assertEqual(r.state.acquired, ["逸兴"])
+            self.assertEqual(r.state.shop_visits, [9])
+            self.assertEqual(r.retry.defeats, attempt)
+        self.frame(self.score, self.retry_button, self.direct)
+        with self.assertRaisesRegex(RunHalt, "同层连续战败 3 次"):
+            r.step()
+        self.assertFalse(r.settlement_requested)
+        r.click.assert_not_called()
+        rows = [json.loads(s) for s in (r.output/"defeats.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([row["attempt"] for row in rows], [1, 2, 3])
+        self.assertEqual(rows[0]["last_status"], dict(hp=.15, sp=.98, sword_stacks=4))
+        self.assertEqual(rows[0]["recent_actions"], ["weapon", "branch"])
+        self.assertEqual(rows[1]["recent_actions"], [])
+        self.assertEqual(rows[1]["last_status"], {})
+        self.assertTrue(all((r.output / row["frame"]).exists() for row in rows))
+
+    def test_retry_from_score_page_preserves_budget_until_real_floor_change(self):
+        r = self.failed_boss(0)
+        r.step()
+        self.return_to_boss(10)
+        self.assertEqual((r.state.floor, r.retry.defeats), (10, 1))
+        self.assertFalse(r.state.role_verified or r.state.build_verified)
+        self.frame(line("11/17", 50, 20))
+        r.update_floor()
+        self.assertEqual(r.retry.defeats, 1)
+        r.update_floor()
+        self.assertEqual((r.state.floor, r.retry.defeats), (11, 0))
+
+    def test_same_floor_requires_consecutive_hud_after_retry_and_restarts_combat(self):
+        r = self.failed_boss()
+        r.step()
+        r.click.reset_mock()
+        r.arena.return_value = True
+        old = r.combat
+        old.run = Mock()
+        for count in (12, 13, 13, 12):
+            self.frame(line(f"{count}/17", 50, 20))
+            r.step()
+        self.assertTrue(r.retry.requested)
+        old.run.assert_not_called()
+        self.assertEqual(r.state.floor, 12)
+        r.step()
+        r.combat.run = Mock(return_value=True)
+        self.frame(line("12/17", 50, 20), line("300/1200", 340, 629), line("84/168", 760, 686))
+        r.step()
+        r.combat.run.assert_called_once()
+        self.assertEqual(r.retry.last_status["hp"], .25)
+        self.assertEqual(r.retry.last_status["sp"], .5)
+        r.click.assert_not_called()
+
+    def test_retry_does_not_guess_at_buttons_on_timeout(self):
+        r = self.failed_boss()
+        self.frame(self.retry_button, self.direct)
+        r.step()
+        r.retry.started -= 16
+        with self.assertRaisesRegex(RunHalt, "安全的重试入口"):
+            r.step()
+        r.click.assert_not_called()
+
+    def test_retry_click_remains_single_even_when_loading_times_out(self):
+        r = self.failed_boss()
+        r.step()
+        r.retry.started -= 61
+        with self.assertRaisesRegex(RunHalt, "原层战斗画面"):
+            r.step()
+        r.click.assert_called_once()
+        self.assertFalse(r.settlement_requested)
+
+    def test_retry_never_clicks_settlement_or_starts_a_fresh_run(self):
+        r = self.failed_boss()
+        self.frame(self.direct)
+        with self.assertRaisesRegex(RunHalt, "保留本局"):
+            r.step()
+        self.frame(self.score, line("重新挑战本层", 1068, 645), line("直接结算", 790, 647))
+        r.step()
+        self.frame(line("出战位", 10, 25), line("支援位", 112, 30), line("开始战斗", 1050, 632))
+        r.step()
+        r.click.assert_not_called()
+        self.assertFalse(r.settlement_requested)
+
+    def test_retry_requires_release_and_respects_stop(self):
+        r = self.failed_boss()
+        r.stop_event.set()
+        r.step()
+        self.assertEqual(r.retry.defeats, 0)
+        r.stop_event.clear()
+        r.combat.release = Mock(return_value=False)
+        with self.assertRaisesRegex(RunHalt, "松开普攻"):
+            r.step()
+        r.click.assert_not_called()
+
+    def test_failure_template_alone_cannot_click_or_issue_battle_inputs(self):
+        r = self.failed_boss()
+        r.hit = Mock(side_effect=lambda name: name == "往世乐土-战斗-战斗失败")
+        self.frame()
+        r.step()
+        r.step()
+        self.frame(self.retry_button)
+        r.step()
+        r.click.assert_not_called()
+        self.frame(self.score, self.retry_button, self.direct)
+        r.step()
+        self.assertEqual(r.retry.defeats, 1)
+        r.click.assert_called_once_with(883.5, 665.5, 1.5, hold=.14)
+
+    def test_timeout_warning_split_across_lines_is_not_a_loss(self):
+        r = self.failed_boss()
+        r.arena.return_value = True
+        r.combat.run = Mock(return_value=True)
+        self.frame(line("12/17", 50, 20), line("超时会导致", 317, 170), line("战斗失败", 321, 195))
+        r.step()
+        self.assertEqual(r.retry.defeats, 0)
+        r.combat.run.assert_called_once()
+        r.click.assert_not_called()
+
+    def test_failure_prompt_can_resume_existing_progress_only_once(self):
+        r = self.failed_boss()
+        self.frame(line("战斗失败", 321, 154))
+        r.step()
+        r.click.reset_mock()
+        self.frame(line("当前挑战进度", 770, 150), line("直接结算", 639, 515), line("继续挑战", 933, 515))
+        r.step()
+        r.step()
+        r.click.assert_called_once_with(988, 525, 1.5, hold=.14)
+        self.return_to_boss()
+        self.assertEqual(r.retry.defeats, 1)
+
+    def test_trial_and_extra_floor_never_retry_or_settle_a_loss(self):
+        for trial, floor in ((True, 6), (False, 18)):
+            with self.subTest(trial=trial):
+                r = self.failed_boss(floor)
+                r.state.trial = trial
+                with self.assertRaises(RunHalt):
+                    r.step()
+                r.click.assert_not_called()
+                self.assertEqual(r.retry.defeats, 0)
+                self.assertFalse(r.settlement_requested)
+
+    def test_currency_cap_does_not_mark_weekly_clear_or_abandon_progress(self):
+        r = self.failed_boss()
+        self.frame(line("锈蚀之徽掉落已达上限", 420, 300), line("确认", 580, 406))
+        r.step()
+        r.click.assert_called_once_with(635, 416, .45)
+        self.assertFalse(r.settlement_requested or r.final_clear)
+        self.assertEqual((r.state.result, r.state.floor, r.retry.defeats), ("运行中", 12, 0))
+
     def test_settlement_never_restarts_a_failed_challenge(self):
         r = self.runner
         r.settlement_requested = True
@@ -824,7 +1039,6 @@ class RunTests(unittest.TestCase):
 
     def test_merged_buttons_do_not_trigger_coordinate_fallback(self):
         r = self.navigation()
-        r.retry_floor_attempts = 0
         for buttons in ("直接结算继续挑战", "直接结算重新挑战本层"):
             self.frame(line(buttons, 800, 650))
             with self.assertRaisesRegex(RunHalt, "未单独识别"):
@@ -887,6 +1101,8 @@ class RunTests(unittest.TestCase):
         r.state.role_verified = r.state.build_verified = True
         r.final_gate_clicked = r.final_exit = False
         r.navigate = Mock()
+        self.frame(line("17/17", 55, 20), line("得分10850", 60, 96))
+        r.update_floor()
         self.frame(line("17/17", 55, 20), line("得分14000", 60, 96))
         r.navigate_after_battle()
         self.assertFalse(r.final_clear)
@@ -921,6 +1137,8 @@ class RunTests(unittest.TestCase):
         self.assertEqual(r.state.floor, 8)
         self.assertFalse(r.reduced_hud)
         r.state.floor = 17
+        self.frame(line("17/17", 55, 20), line("得分：10850", 33, 87))
+        r.update_floor()
         self.frame(line("17/17", 55, 20), line("得分：15300", 33, 87))
         r.navigate_after_battle()
         self.assertFalse(r.final_clear)
@@ -957,6 +1175,7 @@ class RunTests(unittest.TestCase):
     def test_settlement_does_not_dismiss_result_while_lobby_background_loads(self):
         r = self.navigation()
         r.state.floor = r.state.total = 18
+        r.state.role_verified = r.state.build_verified = r.reduced_run = True
         r.final_clear = r.final_exit = True
         r.clear_score = 14000
         r.settlement_animation_waits = 0
@@ -967,6 +1186,7 @@ class RunTests(unittest.TestCase):
         r.step()
         self.frame(line("战斗失败", 600, 305))
         r.step()
+        self.assertEqual(r.retry.defeats, 0)
         r.click.reset_mock()
         self.frame()
         r.step()
@@ -984,6 +1204,7 @@ class RunTests(unittest.TestCase):
     def test_end_room_requires_confirmed_floor_and_matching_result_score(self):
         r = self.navigation()
         r.state.floor = 17
+        r.state.role_verified = r.state.build_verified = True
         r.final_gate_clicked = r.final_exit = r.settlement_result_seen = False
         r.navigate = Mock()
         self.frame(line("得分19800", 50, 100))

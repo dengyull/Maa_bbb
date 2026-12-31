@@ -4,8 +4,11 @@ from io import StringIO
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
+import numpy as np
 
 from agent.custom.action.ElysianIntegration import ElysianInStage, ElysianStage
+from agent.custom.action.ElysianRun import recover_floor_hud
+from agent.custom.utils.ElysianPolicy import read_floor
 
 
 def line(text, x, y, width=100):
@@ -13,6 +16,34 @@ def line(text, x, y, width=100):
 
 
 class HandoverTests(unittest.TestCase):
+    def test_missing_floor_on_bright_tree_uses_two_matching_gold_crops(self):
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        frame[20, 183] = [138, 209, 254]
+        rows = [line("得分7700", 56, 96), line("5599/5599", 362, 640), line("1460", 1214, 18, 42)]
+        ocr = SimpleNamespace(hit=True, all_results=rows)
+        def result(value):
+            return SimpleNamespace(hit=True, filtered_results=[line(value, 0, 0)])
+
+        for label, suffix in (("抵达层数：8/17", "层数-8/17"), ("抵达层数-12/17", "层数-12/17")):
+            ctx = Mock()
+            ctx.run_recognition.side_effect = [ocr, result(label), result(suffix)]
+            hit = ElysianInStage().analyze(ctx, SimpleNamespace(image=frame))
+            self.assertIsNotNone(hit)
+            self.assertEqual(ctx.run_recognition.call_args.args[1][20, 183].tolist(), [230]*3)
+            self.assertEqual(frame[20, 183].tolist(), [138, 209, 254])
+
+        records = [vars(row) for row in rows]
+        for label, suffix in (("抵达层数-8/17", "层数-9/17"), ("抵达层数-8/17", "层数-8717"),
+                              ("抵达层数-17/17", "层数-17/17"), ("抵达层数-18/17", "层数-18/17")):
+            ctx = Mock()
+            ctx.run_recognition.side_effect = [result(label), result(suffix)]
+            self.assertIsNone(read_floor(recover_floor_hud(ctx, frame, records)))
+        ctx = Mock()
+        for sample in (records[1:], records[:1], records+[vars(line("直接结算", 800, 618))],
+                       records+[vars(line("抵达层数-9/17", 97, 12))]):
+            self.assertIs(recover_floor_hud(ctx, frame, sample), sample)
+        ctx.run_recognition.assert_not_called()
+
     def analyze(self, *rows, health=False):
         image = object()
 
@@ -63,6 +94,9 @@ class HandoverTests(unittest.TestCase):
         retry = line("重新挑战本层", 789, 647, 188)
         settle = line("直接结算", 1068, 645, 126)
         self.assertIsNotNone(self.analyze(score, retry, settle))
+        self.assertEqual(self.analyze(retry, settle).detail["scene"], "retry")
+        self.assertIsNone(self.analyze(score, line("重新挑战本层", 1068, 645), settle))
+        self.assertIsNone(self.analyze(retry, settle, line("当前挑战进度", 604, 217)))
         self.assertIsNone(self.analyze(score, line("重新挑战本层直接结算", 789, 647)))
         self.assertIsNone(self.analyze(score, settle))
         self.assertIsNone(self.analyze(score, retry, settle, line("是否放弃并结算", 550, 322)))
